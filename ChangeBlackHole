@@ -1,299 +1,4871 @@
+local CONFIG = {
+	Tag = "BlackHole",
+	Starfield = true,
+	StarCount = 20000,
+	StarBrightness = 2.5,
+	MaxStars = 3000,
+	StarfieldDistance = 15000,
+	ReplaceSkyStars = true,
+	JobBudgetMs = 2,
+	BusyBudgetMs = 4,
+	LoadingBudgetMs = 5,
+
+	SpaceSky = true,
+
+	SpaceSkybox = { Bk = "", Dn = "", Ft = "", Lf = "", Rt = "", Up = "" },
+	SpaceSkyDim = 0.35,
+	SpaceSkySwitch = 0.6,
+	SpaceSkyHold = 1.5,
+}
+
+type PhysicsTables = {
+	radii: { number },
+	K: number,
+	uSorted: { number },
+	rowOfSorted: { number },
+	bA: { number },
+	bB: { number },
+	psiA: { number },
+	psiB: { number },
+	psipA: { number },
+	psipB: { number },
+	bmax: { number },
+	psiJ: { number },
+
+	D: number,
+	invN: number,
+	invMax: number,
+	inv: { number },
+
+	_stage: number,
+	_j: number,
+	_tmp: { number },
+	_source: PhysicsTables?,
+
+	buildStep: (self: PhysicsTables, budget: number) -> boolean,
+	isBuilt: (self: PhysicsTables) -> boolean,
+	setObserver: (self: PhysicsTables, D: number, check: (() -> ())?) -> (),
+	solveB: (self: PhysicsTables, k: number, psiTarget: number) -> number,
+}
+
+type TurbulenceParams = {
+	octaves: number,
+	azimuthCells: number,
+	anisotropy: number,
+	spiral: number,
+	gain: number,
+	filament: number,
+	contrast: number,
+	seed: number,
+}
+
+type DiskShading = {
+	innerTemperature: number,
+	temperatureIndex: number,
+	emissivityIndex: number,
+	innerTaper: number,
+	doppler: number,
+	minTemperature: number,
+	maxTemperature: number,
+	fadeStart: number,
+	fadePower: number,
+}
+
+type DiskModelState = {
+	rIn: number,
+	rOut: number,
+	nPhi: number,
+	sheetRows: { number },
+	texRows: { number },
+	texOffset: { number },
+	halfH: number,
+	texH: number,
+	atlasW: number,
+	maskW: number,
+	tables: PhysicsTables,
+	tableRow: { { number } },
+	posX: { { number } },
+	posY: { { number } },
+	impact: { { number } },
+	cosAlpha: { { number } },
+	inc: number,
+	D: number,
+	geometryValid: boolean,
+	extent: { number },
+	colPhi: { number },
+	colLookup: { number },
+
+	shadeScratch: { number }?,
+	blurScratch: { number }?,
+	atlasSlots: { { alpha: { number }, bytes: buffer } },
+	atlasParity: number,
+}
+
+type DiskAtlas = {
+	width: number,
+	bytes: buffer,
+	alpha: { number },
+	peak: number,
+	alphaRows: { number },
+}
+
+type Lens = {
+	D: number,
+	thetaC: number,
+
+	th: { number },
+	bb: { number },
+	n: number,
+	thetaMax: number,
+}
+
+type LensGrid = {
+	D: number,
+	N: number,
+	dBeta: number,
+	th1: { number },
+	th2: { number },
+	thetaC: number,
+}
+
+type StarCatalogData = {
+	count: number,
+	x: { number },
+	y: { number },
+	z: { number },
+	lum: { number },
+	r: { number },
+	g: { number },
+	b: { number },
+}
+
+type SkyConfig = {
+	starCount: number,
+	starBrightness: number,
+	minDistance: number,
+	replaceSkyStars: boolean,
+	maxLabels: number,
+}
+
+type SkyLens = {
+	position: Vector3,
+	massStuds: number,
+	grid: LensGrid,
+	farDistance: number,
+}
+
+type SkyState = {
+	config: SkyConfig,
+	ready: boolean,
+	job: thread?,
+	catalog: StarCatalogData,
+
+	bucketDirX: { number },
+	bucketDirY: { number },
+	bucketDirZ: { number },
+	bucketRadius: { number },
+	bucketStars: { { number } },
+	anchor: Part,
+	gui: BillboardGui,
+	dot: EditableImage?,
+	labels: { ImageLabel },
+	labelKey: { number },
+	labelX: { number },
+	labelY: { number },
+	labelSize: { number },
+	labelAlpha: { number },
+	labelFrame: { number },
+	keyLabel: { [number]: number },
+	freeLabels: { number },
+
+	cacheCode: { number },
+	cX1: { number },
+	cY1: { number },
+	cZ1: { number },
+	cF1: { number },
+	cX2: { number },
+	cY2: { number },
+	cZ2: { number },
+	cF2: { number },
+	epoch: { number },
+	refGrid: LensGrid?,
+	refO: { Vector3 },
+	refD: { number },
+	labelFlux: { number },
+	frame: number,
+	viewport: Vector2,
+	lastSignature: string,
+	visibleCount: number,
+	createdThisFrame: number,
+	labelsDeferred: boolean,
+	shownAt: number?,
+	guiGone: RBXScriptConnection?,
+	skyStarRestore: { sky: Sky, count: number }?,
+	destroyed: boolean,
+}
+
+type TurbulenceShared = {
+	ready: boolean,
+	phases: { buffer },
+	job: thread?,
+}
+
+type FrameInput = {
+	camera: Camera,
+	dt: number,
+	lightDir: Vector3,
+	halfDiagFov: number,
+	pixelsPerRadianY: number,
+}
+
+type HoleSettings = {
+	brightness: number,
+	temperature: number,
+	doppler: number,
+	rotationPeriod: number,
+}
+
+type SheetLayer = {
+	mesh: EditableMesh,
+	vertexIds: { number },
+	uvIds: { number },
+	normalId: number,
+	part: MeshPart?,
+	sa: SurfaceAppearance?,
+
+	twin: MeshPart?,
+	twinSa: SurfaceAppearance?,
+}
+
+type ImagePage = {
+	colorImage: EditableImage,
+	maskImage: EditableImage,
+	owners: { HoleRenderer | false },
+	kept: { PooledObjects | false },
+	pending: number,
+	framesSinceMask: number,
+}
+
+type PooledObjects = {
+	layers: { { SheetLayer } },
+	shadowMesh: EditableMesh,
+	shadowPart: MeshPart,
+}
+
+type SheetBridge = { a: number, b: number, c: number, inc: number }
+
+type ColumnLayout = { colPhi: { number }, lookup: { number } }
+
+type ViewResult = {
+	disk: DiskModelState,
+	inc: number,
+	D: number,
+	settingsKey: string,
+	atlas: DiskAtlas,
+	atlasIsNew: boolean,
+	positions: { { Vector3 } },
+	colPhi: { number },
+	colLookup: { number },
+	band: number,
+	uvs: { { { Vector2 } } }?,
+	extent: { number },
+	s2x: { number },
+	s2y: { number },
+	rawX: { { number } },
+	rawY: { { number } },
+	bridges: { SheetBridge },
+}
+
+type HoleRenderer = {
+	model: Model,
+	core: BasePart,
+	guide: BasePart?,
+	folder: Folder,
+	turbulence: TurbulenceShared,
+	state: string,
+	warn: (string) -> (),
+
+	disk: DiskModelState?,
+	buildingDisk: DiskModelState?,
+	buildJob: thread?,
+	viewJob: thread?,
+	viewResult: ViewResult?,
+	committed: boolean,
+	solvedInc: number,
+	solvedD: number,
+	solvedKey: string,
+	solvedROut: number,
+
+	page: ImagePage?,
+	slot: number,
+	atlasBuffer: buffer,
+	shadowMesh: EditableMesh?,
+	shadowPart: MeshPart?,
+	layers: { { SheetLayer } },
+	created: boolean,
+
+	committedColPhi: { number },
+	committedLookup: { number },
+	columnBand: number,
+	layouts: { [number]: ColumnLayout },
+
+	rawPool: { { x: { { number } }, y: { { number } } } },
+	positionScratch: { { Vector3 } },
+	uvScratch: { { { Vector2 } } },
+	atlas: DiskAtlas?,
+	atlasInc: number,
+	atlasD: number,
+	atlasKey: string,
+	extent: { number },
+	s2x: { number },
+	s2y: { number },
+	s2Width: number,
+	s2Expand: number,
+	maskRowSrc: { number },
+	maskRowSpeed: { number },
+	maskShift: { number },
+	commitStage: number,
+	bridges: { SheetBridge },
+	bridgeSX: { number },
+	bridgeSY: { number },
+	bridgeTY: { number },
+	rawX: { { number } },
+	rawY: { { number } },
+	rawInc: number,
+	rawD: number,
+	tau: number,
+	tauOffset: number,
+	clockPeriod: number,
+	seedPhi: number,
+	wB: number,
+	wBWritten: number,
+	atlasPending: boolean,
+	maskStale: boolean,
+	motionPx: number,
+	phiObs: number,
+	fadeIn: number,
+	inView: boolean,
+	offscreen: boolean,
+	diskPx: number,
+	normalLocal: Vector3,
+
+	viewKnown: boolean,
+	inclination: number,
+	inclinationRate: number,
+	latencyGeometry: number,
+	latencyShade: number,
+	jobStarted: number,
+	clock: number,
+	position: Vector3,
+	massStuds: number,
+	diskRadiusStuds: number,
+	distance: number,
+	settings: HoleSettings,
+	settingsKey: string,
+
+	coreLTM: number,
+	guideLTM: number,
+	connections: { RBXScriptConnection },
+}
+
+local Spectrum = (function()
+
+	local Spectrum = {}
+
+	local T0, DT, COUNT = 1000, 100, 111
+	local LUT = {
+		1.0000, 0.0286, 0.0000,
+		1.0000, 0.0502, 0.0000,
+		1.0000, 0.0731, 0.0000,
+		1.0000, 0.0967, 0.0000,
+		1.0000, 0.1208, 0.0000,
+		1.0000, 0.1451, 0.0000,
+		1.0000, 0.1696, 0.0000,
+		1.0000, 0.1940, 0.0000,
+		1.0000, 0.2183, 0.0000,
+		1.0000, 0.2424, 0.0000,
+		1.0000, 0.2663, 0.0077,
+		1.0000, 0.2898, 0.0172,
+		1.0000, 0.3130, 0.0281,
+		1.0000, 0.3358, 0.0401,
+		1.0000, 0.3582, 0.0534,
+		1.0000, 0.3803, 0.0677,
+		1.0000, 0.4019, 0.0832,
+		1.0000, 0.4230, 0.0996,
+		1.0000, 0.4438, 0.1170,
+		1.0000, 0.4641, 0.1353,
+		1.0000, 0.4839, 0.1545,
+		1.0000, 0.5034, 0.1744,
+		1.0000, 0.5223, 0.1950,
+		1.0000, 0.5409, 0.2163,
+		1.0000, 0.5590, 0.2381,
+		1.0000, 0.5767, 0.2605,
+		1.0000, 0.5939, 0.2834,
+		1.0000, 0.6108, 0.3067,
+		1.0000, 0.6272, 0.3304,
+		1.0000, 0.6433, 0.3544,
+		1.0000, 0.6589, 0.3788,
+		1.0000, 0.6742, 0.4033,
+		1.0000, 0.6890, 0.4281,
+		1.0000, 0.7035, 0.4531,
+		1.0000, 0.7177, 0.4781,
+		1.0000, 0.7315, 0.5033,
+		1.0000, 0.7449, 0.5286,
+		1.0000, 0.7580, 0.5539,
+		1.0000, 0.7707, 0.5792,
+		1.0000, 0.7832, 0.6045,
+		1.0000, 0.7953, 0.6297,
+		1.0000, 0.8071, 0.6549,
+		1.0000, 0.8186, 0.6800,
+		1.0000, 0.8298, 0.7050,
+		1.0000, 0.8408, 0.7299,
+		1.0000, 0.8514, 0.7547,
+		1.0000, 0.8618, 0.7793,
+		1.0000, 0.8719, 0.8038,
+		1.0000, 0.8818, 0.8280,
+		1.0000, 0.8914, 0.8521,
+		1.0000, 0.9007, 0.8760,
+		1.0000, 0.9099, 0.8997,
+		1.0000, 0.9188, 0.9232,
+		1.0000, 0.9275, 0.9465,
+		1.0000, 0.9359, 0.9696,
+		1.0000, 0.9442, 0.9924,
+		0.9853, 0.9382, 1.0000,
+		0.9641, 0.9256, 1.0000,
+		0.9439, 0.9135, 1.0000,
+		0.9249, 0.9020, 1.0000,
+		0.9067, 0.8909, 1.0000,
+		0.8895, 0.8803, 1.0000,
+		0.8731, 0.8702, 1.0000,
+		0.8575, 0.8604, 1.0000,
+		0.8426, 0.8511, 1.0000,
+		0.8284, 0.8421, 1.0000,
+		0.8149, 0.8334, 1.0000,
+		0.8019, 0.8251, 1.0000,
+		0.7895, 0.8171, 1.0000,
+		0.7777, 0.8094, 1.0000,
+		0.7663, 0.8020, 1.0000,
+		0.7554, 0.7948, 1.0000,
+		0.7449, 0.7879, 1.0000,
+		0.7349, 0.7812, 1.0000,
+		0.7252, 0.7748, 1.0000,
+		0.7160, 0.7686, 1.0000,
+		0.7071, 0.7625, 1.0000,
+		0.6985, 0.7567, 1.0000,
+		0.6902, 0.7511, 1.0000,
+		0.6823, 0.7456, 1.0000,
+		0.6746, 0.7403, 1.0000,
+		0.6672, 0.7352, 1.0000,
+		0.6600, 0.7302, 1.0000,
+		0.6532, 0.7254, 1.0000,
+		0.6465, 0.7207, 1.0000,
+		0.6400, 0.7162, 1.0000,
+		0.6338, 0.7118, 1.0000,
+		0.6278, 0.7075, 1.0000,
+		0.6220, 0.7033, 1.0000,
+		0.6163, 0.6993, 1.0000,
+		0.6109, 0.6953, 1.0000,
+		0.6056, 0.6915, 1.0000,
+		0.6004, 0.6878, 1.0000,
+		0.5954, 0.6842, 1.0000,
+		0.5906, 0.6806, 1.0000,
+		0.5859, 0.6772, 1.0000,
+		0.5814, 0.6738, 1.0000,
+		0.5769, 0.6706, 1.0000,
+		0.5726, 0.6674, 1.0000,
+		0.5685, 0.6643, 1.0000,
+		0.5644, 0.6613, 1.0000,
+		0.5605, 0.6583, 1.0000,
+		0.5566, 0.6555, 1.0000,
+		0.5529, 0.6526, 1.0000,
+		0.5492, 0.6499, 1.0000,
+		0.5457, 0.6472, 1.0000,
+		0.5422, 0.6446, 1.0000,
+		0.5389, 0.6420, 1.0000,
+		0.5356, 0.6395, 1.0000,
+		0.5324, 0.6371, 1.0000,
+		0.5293, 0.6347, 1.0000,
+	}
+
+	function Spectrum.blackbody(T: number): (number, number, number)
+		local x = (T - T0) / DT
+		if x < 0 then x = 0 elseif x > COUNT - 1 then x = COUNT - 1 end
+		local i = x // 1
+		local f = x - i
+		local o = i * 3 + 1
+		if f > 0 and i < COUNT - 1 then
+			local r0, g0, b0 = LUT[o], LUT[o + 1], LUT[o + 2]
+			return r0 + (LUT[o + 3] - r0) * f, g0 + (LUT[o + 4] - g0) * f, b0 + (LUT[o + 5] - b0) * f
+		end
+		return LUT[o], LUT[o + 1], LUT[o + 2]
+	end
+
+	function Spectrum.linearToSrgb(x: number): number
+		if x <= 0 then
+			return 0
+		elseif x >= 1 then
+			return 1
+		elseif x <= 0.0031308 then
+			return 12.92 * x
+		end
+		return 1.055 * x ^ (1 / 2.4) - 0.055
+	end
+
+	return Spectrum
+end)()
+
+local Physics = (function()
+
+	local Physics = {}
+
+	local BC = 3 * math.sqrt(3)
+	Physics.BC = BC
+	Physics.R_ISCO = 6
+
+	local sqrt, exp, log, asin, abs, max = math.sqrt, math.exp, math.log, math.asin, math.abs, math.max
+
+	local H_STEP = 0.01
+
+	local function rk4(u: number, v: number, h: number): (number, number)
+		local k1u, k1v = v, 3 * u * u - u
+		local u2 = u + 0.5 * h * k1u
+		local k2u, k2v = v + 0.5 * h * k1v, 3 * u2 * u2 - u2
+		local u3 = u + 0.5 * h * k2u
+		local k3u, k3v = v + 0.5 * h * k2v, 3 * u3 * u3 - u3
+		local u4 = u + h * k3u
+		local k4u, k4v = v + h * k3v, 3 * u4 * u4 - u4
+		return u + h / 6 * (k1u + 2 * k2u + 2 * k3u + k4u), v + h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v)
+	end
+
+	local function hermiteRoot(u0: number, v0: number, u1: number, v1: number, h: number, target: number): number
+		local m0, m1 = v0 * h, v1 * h
+		local s = if u1 ~= u0 then (target - u0) / (u1 - u0) else 0.5
+		for _ = 1, 8 do
+			local s2, s3 = s * s, s * s * s
+			local f = (2 * s3 - 3 * s2 + 1) * u0 + (s3 - 2 * s2 + s) * m0 + (-2 * s3 + 3 * s2) * u1 + (s3 - s2) * m1 - target
+			local df = (6 * s2 - 6 * s) * u0 + (3 * s2 - 4 * s + 1) * m0 + (-6 * s2 + 6 * s) * u1 + (3 * s2 - 2 * s) * m1
+			if df == 0 then
+				break
+			end
+			s -= f / df
+			if s < 0 then s = 0 elseif s > 1 then s = 1 end
+		end
+		return s
+	end
+
+	local NAN = 0 / 0
+	local function integrateOrbit(b: number, uRows: { number }, out: { number }, offset: number): number
+		local K = #uRows
+		for k = 1, K do
+			out[offset + k] = NAN
+		end
+		local u, v, psi = 0, 1 / b, 0
+		local k = 1
+		local h = H_STEP
+		local captureCase = b < BC
+		while psi < 80 do
+			local un, vn = rk4(u, v, h)
+			while k <= K and vn > 0 and un >= uRows[k] and u <= uRows[k] do
+				out[offset + k] = psi + hermiteRoot(u, v, un, vn, h, uRows[k]) * h
+				k += 1
+			end
+			if vn <= 0 then
+
+				local lo, hi = 0, h
+				for _ = 1, 44 do
+					local mid = 0.5 * (lo + hi)
+					local _, vm = rk4(u, v, mid)
+					if vm > 0 then lo = mid else hi = mid end
+				end
+				local sp = 0.5 * (lo + hi)
+				local up = rk4(u, v, sp)
+				while k <= K and uRows[k] <= up do
+					local lo2, hi2 = 0, sp
+					for _ = 1, 44 do
+						local mid = 0.5 * (lo2 + hi2)
+						local um = rk4(u, v, mid)
+						if um < uRows[k] then lo2 = mid else hi2 = mid end
+					end
+					out[offset + k] = psi + 0.5 * (lo2 + hi2)
+					k += 1
+				end
+				return psi + sp
+			end
+			if un >= 0.5 then
+				return NAN
+			end
+			if captureCase and k > K then
+				return NAN
+			end
+			u, v, psi = un, vn, psi + h
+		end
+		return NAN
+	end
+
+	local GL_X = {
+		-0.9894009349916499, -0.9445750230732326, -0.8656312023878318, -0.7554044083550030,
+		-0.6178762444026438, -0.4580167776572274, -0.2816035507792589, -0.0950125098376374,
+		0.0950125098376374, 0.2816035507792589, 0.4580167776572274, 0.6178762444026438,
+		0.7554044083550030, 0.8656312023878318, 0.9445750230732326, 0.9894009349916499,
+	}
+	local GL_W = {
+		0.0271524594117541, 0.0622535239386479, 0.0951585116824928, 0.1246289712555339,
+		0.1495959888165767, 0.1691565193950025, 0.1826034150449236, 0.1894506104550685,
+		0.1894506104550685, 0.1826034150449236, 0.1691565193950025, 0.1495959888165767,
+		0.1246289712555339, 0.0951585116824928, 0.0622535239386479, 0.0271524594117541,
+	}
+
+	local function periapsisU(b: number): number
+		local u = 1 / b
+		local ib2 = 1 / (b * b)
+		for _ = 1, 30 do
+			local f = ib2 - u * u + 2 * u * u * u
+			local df = -2 * u + 6 * u * u
+			local du = f / df
+			u -= du
+			if u > 1 / 3 then u = 1 / 3 - 1e-9 end
+			if abs(du) < 1e-15 then break end
+		end
+		return u
+	end
+	Physics.periapsisU = periapsisU
+
+	local function psiObserver(b: number, uD: number): number
+		if b <= 0 then
+			return 0
+		end
+		local xD = b * uD
+		if b > BC * 1.0000001 and xD > 0.5 then
+
+			local xp = b * periapsisU(b)
+			local ratio = xD / xp
+			if ratio > 1 then ratio = 1 end
+			local tmax = asin(ratio)
+			local half = 0.5 * tmax
+			local sum = 0
+			for i = 1, 16 do
+				local t = half * (GL_X[i] + 1)
+				local st = math.sin(t)
+				local x = xp * st
+				local Q = (xp + x) - 2 * (xp * xp + xp * x + x * x) / b
+				sum += GL_W[i] * sqrt((1 + st) / Q)
+			end
+			return half * sum * sqrt(xp)
+		end
+		if xD >= 1 then
+			xD = 1 - 1e-12
+		end
+		local tmax = asin(xD)
+		local half = 0.5 * tmax
+		local sum = 0
+		for i = 1, 16 do
+			local t = half * (GL_X[i] + 1)
+			local s, c = math.sin(t), math.cos(t)
+			sum += GL_W[i] / sqrt(1 + 2 * s * s * s / (b * c * c))
+		end
+		return half * sum
+	end
+	Physics.psiObserver = psiObserver
+
+	local Tables = {}
+	Tables.__index = Tables
+	Physics.Tables = Tables
+
+	function Physics.newTables(radii: { number }, nA: number?, nB: number?): PhysicsTables
+		local K = #radii
+		local idx = table.create(K, 0)
+		for k = 1, K do
+			idx[k] = k
+		end
+		table.sort(idx, function(a, b)
+			return radii[a] > radii[b]
+		end)
+		local uSorted = table.create(K, 0)
+		for s = 1, K do
+			uSorted[s] = 1 / radii[idx[s]]
+		end
+		local rmax = 0
+		for k = 1, K do
+			rmax = max(rmax, radii[k])
+		end
+		local bHi = rmax / sqrt(1 - 2 / rmax) * 1.02
+		local NA, NB = nA or 320, nB or 200
+		local bA = table.create(NA, 0)
+		for j = 1, NA do
+			bA[j] = bHi * j / NA
+		end
+		local bB = table.create(NB, 0)
+		for j = 1, NB do
+			local t = 15 * (j - 1) / (NB - 1)
+			bB[j] = BC + (bHi - BC) * exp(-t)
+		end
+		local bmax = table.create(K, 0)
+		for k = 1, K do
+			bmax[k] = radii[k] / sqrt(1 - 2 / radii[k])
+		end
+		local self = {
+			radii = radii,
+			K = K,
+			uSorted = uSorted,
+			rowOfSorted = idx,
+			bA = bA,
+			bB = bB,
+			psiA = table.create(NA * K, NAN),
+			psiB = table.create(NB * K, NAN),
+			psipA = table.create(NA, NAN),
+			psipB = table.create(NB, NAN),
+			bmax = bmax,
+			psiJ = table.create(K, 0),
+			D = 0,
+			invN = 512,
+			invMax = 3 * math.pi + 0.05,
+			inv = {},
+			_stage = 1,
+			_j = 1,
+			_tmp = table.create(K, 0),
+			_source = nil,
+		}
+		return (setmetatable(self, Tables) :: any) :: PhysicsTables
+	end
+
+	local function storeRow(self: PhysicsTables, dest: { number }, j: number, tmp: { number })
+		local K = self.K
+		local base = (j - 1) * K
+		for s = 1, K do
+			dest[base + self.rowOfSorted[s]] = tmp[s]
+		end
+	end
+
+	function Physics.shareTables(src: PhysicsTables): PhysicsTables
+		local root = src._source or src
+		local copy = table.clone(root :: any)
+		copy.inv = {}
+		copy.D = 0
+		copy._source = root
+		return (setmetatable(copy, Tables) :: any) :: PhysicsTables
+	end
+
+	function Tables.buildStep(self: PhysicsTables, budget: number): boolean
+		local source = self._source
+		if source then
+			return source:buildStep(budget)
+		end
+		local t0 = os.clock()
+		local tmp = self._tmp
+		while self._stage <= 3 do
+			if self._stage == 1 then
+				local j = self._j
+				if j > #self.bA then
+					self._stage = 2
+					self._j = 1
+				else
+					self.psipA[j] = integrateOrbit(self.bA[j], self.uSorted, tmp, 0)
+					storeRow(self, self.psiA, j, tmp)
+					self._j = j + 1
+				end
+			elseif self._stage == 2 then
+				local j = self._j
+				if j > #self.bB then
+					self._stage = 3
+					self._j = 1
+				else
+					self.psipB[j] = integrateOrbit(self.bB[j], self.uSorted, tmp, 0)
+					storeRow(self, self.psiB, j, tmp)
+					self._j = j + 1
+				end
+			else
+				local k = self._j
+				if k > self.K then
+					self._stage = 4
+					return true
+				end
+				self.psiJ[k] = integrateOrbit(self.bmax[k] * (1 - 1e-12), self.uSorted, tmp, 0)
+				self._j = k + 1
+			end
+			if os.clock() - t0 > budget then
+				return false
+			end
+		end
+		return true
+	end
+
+	function Tables.isBuilt(self: PhysicsTables): boolean
+		local source = self._source
+		if source then
+			return source._stage >= 4
+		end
+		return self._stage >= 4
+	end
+
+	function Tables.setObserver(self: PhysicsTables, D: number, check: (() -> ())?)
+		local uD = 1 / D
+		local K, NA, NB = self.K, #self.bA, #self.bB
+		local psiDA = table.create(NA, 0)
+		for j = 1, NA do
+			psiDA[j] = psiObserver(self.bA[j], uD)
+			if check and j % 64 == 0 then
+				check()
+			end
+		end
+		local psiDB = table.create(NB, 0)
+		for j = 1, NB do
+			psiDB[j] = psiObserver(self.bB[j], uD)
+			if check and j % 64 == 0 then
+				check()
+			end
+		end
+		local invN, invMax = self.invN, self.invMax
+		local inv = self.inv
+		local qs = table.create(NA + NB + 2, 0)
+		local ps = table.create(NA + NB + 2, 0)
+		for k = 1, K do
+			local bmax = self.bmax[k]
+			local n = 0
+
+			n += 1
+			qs[n], ps[n] = -1, 0
+
+			for j = 1, NA do
+				local b = self.bA[j]
+				if b < bmax then
+					local p = self.psiA[(j - 1) * K + k]
+					if p == p then
+						n += 1
+						qs[n] = -sqrt(1 - b / bmax)
+						ps[n] = p - psiDA[j]
+					end
+				end
+			end
+
+			n += 1
+			qs[n], ps[n] = 0, self.psiJ[k] - psiObserver(bmax, uD)
+
+			for j = 1, NB do
+				local b = self.bB[j]
+				if b > BC and b < bmax then
+					local p = self.psiB[(j - 1) * K + k]
+					local pp = self.psipB[j]
+					if p == p and pp == pp then
+						n += 1
+						qs[n] = sqrt(-log((b - BC) / (bmax - BC)))
+						ps[n] = 2 * pp - p - psiDB[j]
+					end
+				end
+			end
+
+			for i = 2, n do
+				if ps[i] <= ps[i - 1] then
+					ps[i] = ps[i - 1] + 1e-9
+				end
+			end
+
+			local base = (k - 1) * invN
+			local i = 1
+			for m = 1, invN do
+				local target = (m - 1) / (invN - 1) * invMax
+				while i < n - 1 and ps[i + 1] < target do
+					i += 1
+				end
+				local q
+				if target <= ps[1] then
+					q = qs[1]
+				elseif target >= ps[n] then
+					q = qs[n]
+				else
+					local t = (target - ps[i]) / (ps[i + 1] - ps[i])
+					q = qs[i] + t * (qs[i + 1] - qs[i])
+				end
+				inv[base + m] = q
+			end
+			if check then
+				check()
+			end
+		end
+		self.D = D
+	end
+
+	function Tables.solveB(self: PhysicsTables, k: number, psiTarget: number): number
+		local invN = self.invN
+		local x = psiTarget / self.invMax * (invN - 1)
+		if x < 0 then x = 0 elseif x > invN - 1 then x = invN - 1 end
+		local i = x // 1
+		local f = x - i
+		local base = (k - 1) * invN + 1 + i
+		local q0 = self.inv[base]
+		local q = if f > 0 then q0 + (self.inv[base + 1] - q0) * f else q0
+		local bmax = self.bmax[k]
+		if q <= 0 then
+			return bmax * (1 - q * q)
+		end
+		return BC + (bmax - BC) * exp(-q * q)
+	end
+
+	function Physics.imageAngle(b: number, D: number): number
+		local s = b * sqrt(1 - 2 / D) / D
+		if s > 1 then
+			s = 1
+		end
+		return asin(s)
+	end
+
+	function Physics.shadowAngle(D: number): number
+		return Physics.imageAngle(BC, D)
+	end
+
+	local function weakDeflection(b: number): number
+		local x = 1 / b
+		return 4 * x + (15 * math.pi / 4) * x * x + (128 / 3) * x * x * x + (3465 * math.pi / 64) * x * x * x * x
+	end
+	Physics.weakDeflection = weakDeflection
+
+	return Physics
+end)()
+
+local Turbulence = (function()
+
+	local Turbulence = {}
+
+	Turbulence.DefaultParams = {
+		octaves = 6,
+		azimuthCells = 5,
+		anisotropy = 4,
+		spiral = 2.2,
+		gain = 0.6,
+		filament = 0.3,
+		contrast = 0.6,
+		seed = 17,
+	} :: TurbulenceParams
+
+	local TAU = 2 * math.pi
+	local noise = math.noise
+
+	local function field(phi: number, s: number, p: TurbulenceParams): (number, number)
+		local acc, ridgeAcc, amp, norm = 0, 0, 1, 0
+		local cells = p.azimuthCells
+		local twisted = phi + p.spiral * s
+		local cx, sx = math.cos(twisted), math.sin(twisted)
+		for o = 0, p.octaves - 1 do
+
+			local radius = cells / TAU
+			local z = s * cells * p.anisotropy / TAU + o * 31.7 + p.seed * 7.13
+			local n = noise(cx * radius + o * 13.1, sx * radius - o * 5.3, z)
+			acc += amp * n
+			ridgeAcc += amp * (1 - math.abs(n) * 2.2)
+			norm += amp
+			amp *= p.gain
+			cells *= 2
+		end
+		return acc / norm, ridgeAcc / norm
+	end
+
+	function Turbulence.fillRaw(out: { number }, W: number, H: number, lnSpan: number, p: TurbulenceParams, rowStart: number, rowEnd: number)
+		for row = rowStart, rowEnd do
+			local w = if H > 1 then (row - 1) / (H - 1) else 0
+			local s = w * lnSpan
+			local base = (row - 1) * W
+			for col = 1, W do
+				local phi = (col - 0.5) / W * TAU
+				local a, r = field(phi, s, p)
+				out[base + col] = (1 - p.filament) * a + p.filament * r
+			end
+		end
+	end
+
+	function Turbulence.finalize(raw: { number }, W: number, H: number, p: TurbulenceParams, check: (() -> ())?): buffer
+		local n = W * H
+
+		local sorted: { number } = {}
+		local step = math.max(1, n // 8192)
+		for i = 1, n, step do
+			table.insert(sorted, raw[i])
+		end
+		if check then
+			check()
+		end
+		table.sort(sorted)
+		if check then
+			check()
+		end
+		local lo = sorted[math.max(1, math.floor(#sorted * 0.02))]
+		local hi = sorted[math.max(1, math.floor(#sorted * 0.985))]
+		local inv = if hi > lo then 1 / (hi - lo) else 1
+		local c = p.contrast
+		local out = buffer.create(n)
+		for i = 1, n do
+			local t = (raw[i] - lo) * inv
+			if t < 0 then t = 0 elseif t > 1 then t = 1 end
+			t = t * t * (3 - 2 * t)
+			local v = (1 - c) + c * t
+			buffer.writeu8(out, i - 1, math.floor(v * 255 + 0.5))
+			if check and i % 4096 == 0 then
+				check()
+			end
+		end
+		return out
+	end
+
+	function Turbulence.buildPhase(base: buffer, W: number, Hb: number, q: number, Q: number, check: (() -> ())?): buffer
+		do
+			local f = q / Q
+			local buf = buffer.create(W * Hb * 4)
+			for row = 0, Hb - 1 do
+				local rb = row * W
+				for c = 0, W - 1 do
+					local c1 = c + 1
+					if c1 >= W then c1 = 0 end
+					local a = buffer.readu8(base, rb + c)
+					local b = buffer.readu8(base, rb + c1)
+					local v = math.floor(a + (b - a) * f + 0.5)
+					local o = (rb + c) * 4
+					buffer.writeu8(buf, o, v)
+					buffer.writeu8(buf, o + 1, v)
+					buffer.writeu8(buf, o + 2, v)
+					buffer.writeu8(buf, o + 3, 255)
+				end
+				if check and row % 2 == 1 then
+					check()
+				end
+			end
+			return buf
+		end
+	end
+
+	function Turbulence.compose(dst: buffer, phases: { buffer }, W: number, H: number, rowSrc: { number }, rowShift: { number })
+		local Q = #phases
+		local rowBytes = W * 4
+		for y = 0, H - 1 do
+			local s = rowShift[y + 1] % W
+			local i = s // 1
+			local q = math.floor((s - i) * Q + 0.5)
+			if q >= Q then
+				q = 0
+				i += 1
+				if i >= W then i = 0 end
+			end
+			local src = phases[q + 1]
+			local srcRow = rowSrc[y + 1] * rowBytes
+			local dstRow = y * rowBytes
+			local first = (W - i) * 4
+			buffer.copy(dst, dstRow, src, srcRow + i * 4, first)
+			if i > 0 then
+				buffer.copy(dst, dstRow + first, src, srcRow, i * 4)
+			end
+		end
+	end
+
+	return Turbulence
+end)()
+
+local DiskModel = (function()
+
+	local Physics = Physics
+	local Spectrum = Spectrum
+
+	local DiskModel = {}
+	DiskModel.__index = DiskModel
+
+	local TAU = 2 * math.pi
+	local sqrt, sin, cos, acos, max, min, abs = math.sqrt, math.sin, math.cos, math.acos, math.max, math.min, math.abs
+
+	DiskModel.DefaultShading = {
+		innerTemperature = 6200,
+		temperatureIndex = 0.62,
+		emissivityIndex = 3.0,
+		innerTaper = 0.09,
+		doppler = 0.7,
+		minTemperature = 1300,
+		maxTemperature = 9000,
+		fadeStart = 0.68,
+		fadePower = 1.35,
+	} :: DiskShading
+
+	local HALF = 128
+	local TEX_ROWS = { 84, 30, 6 }
+	local TEX_OFFSET = { 0, 88, 122 }
+
+	local SRGB_LUT = table.create(4097, 0)
+	for i = 0, 4096 do
+		SRGB_LUT[i + 1] = math.floor(Spectrum.linearToSrgb(i / 4096) * 255 + 0.5)
+	end
+
+	local function noCheck() end
+
+	local function clamp01(x: number): number
+		if x < 0 then return 0 end
+		if x > 1 then return 1 end
+		return x
+	end
+
+	local function wToR(self: DiskModelState, w: number): number
+		return self.rIn * (self.rOut / self.rIn) ^ w
+	end
+
+	function DiskModel.new(rOut: number, layoutOnly: boolean?, shareFrom: PhysicsTables?): DiskModelState
+		local self = {
+			rIn = Physics.R_ISCO,
+			rOut = rOut,
+			nPhi = 256,
+			sheetRows = { 40, 32, 6 },
+			texRows = TEX_ROWS,
+			texOffset = TEX_OFFSET,
+			halfH = HALF,
+			texH = 2 * HALF,
+			atlasW = 128,
+			maskW = 1024,
+			tables = (nil :: any) :: PhysicsTables,
+			tableRow = {},
+			posX = {},
+			posY = {},
+			impact = {},
+			cosAlpha = {},
+			inc = -1,
+			D = -1,
+			geometryValid = false,
+			extent = { 1, 1, 1 },
+			colPhi = {},
+			colLookup = {},
+			shadeScratch = nil,
+			blurScratch = nil,
+			atlasSlots = {},
+			atlasParity = 0,
+		}
+		setmetatable(self :: any, DiskModel)
+		local model = self :: DiskModelState
+
+		local radii: { number } = {}
+		local lookup: { [number]: number } = {}
+		for s = 1, 3 do
+			local K = model.sheetRows[s]
+			local map = table.create(K, 0)
+			for k = 1, K do
+				local w = (k - 1) / (K - 1)
+				local key = math.floor(w * 1e9 + 0.5)
+				local idx = lookup[key]
+				if not idx then
+					table.insert(radii, wToR(model, w))
+					idx = #radii
+					lookup[key] = idx
+				end
+				map[k] = idx
+			end
+			model.tableRow[s] = map
+			local n = K * (model.nPhi + 1)
+			model.posX[s] = table.create(n, 0)
+			model.posY[s] = table.create(n, 0)
+			model.impact[s] = table.create(n, 0)
+			model.cosAlpha[s] = table.create(n, 0)
+		end
+		if not layoutOnly then
+			model.tables = if shareFrom then Physics.shareTables(shareFrom) else Physics.newTables(radii)
+		end
+		return model
+	end
+
+	function DiskModel.vOfW(self: DiskModelState, s: number, w: number, half: number): number
+		return (half * HALF + self.texOffset[s] + 0.5 + w * (self.texRows[s] - 1)) / self.texH
+	end
+
+	local function rowInfo(row: number): (number, number, number)
+		for s = 3, 1, -1 do
+			if row >= TEX_OFFSET[s] then
+				local m = min(row - TEX_OFFSET[s], TEX_ROWS[s] - 1)
+				return s, m, m / (TEX_ROWS[s] - 1)
+			end
+		end
+		return 1, 0, 0
+	end
+
+	local COL_LOOKUP = 2048
+	local COL_WEIGHT = 0.9
+
+	function DiskModel.columnAzimuths(nPhi: number, cosInc: number): ({ number }, { number })
+		local A = max(abs(cosInc), 1e-4)
+		local N = COL_LOOKUP
+		local cum = table.create(N + 1, 0)
+		local acc = 0
+		local function speed(phi: number): number
+			local sp, cp = sin(phi), cos(phi)
+			local dth = A / (sp * sp + A * A * cp * cp)
+			return sqrt(dth * dth + COL_WEIGHT * COL_WEIGHT)
+		end
+		local h = TAU / N
+		local prev = speed(0)
+		for k = 1, N do
+
+			local mid = speed((k - 0.5) * h)
+			local cur = speed(k * h)
+			acc += h * (prev + 4 * mid + cur) / 6
+			cum[k + 1] = acc
+			prev = cur
+		end
+		local colPhi = table.create(nPhi + 1, 0)
+		local k = 1
+		for j = 0, nPhi do
+			local target = acc * j / nPhi
+			while k < N and cum[k + 1] < target do
+				k += 1
+			end
+			local s0, s1 = cum[k], cum[k + 1]
+			local f = if s1 > s0 then (target - s0) / (s1 - s0) else 0
+			colPhi[j + 1] = ((k - 1) + clamp01(f)) * h
+		end
+		colPhi[1], colPhi[nPhi + 1] = 0, TAU
+
+		local lookup = table.create(N + 1, 0)
+		local j = 1
+		for m = 0, N do
+			local phi = TAU * m / N
+			while j < nPhi and colPhi[j + 1] < phi do
+				j += 1
+			end
+			local p0, p1 = colPhi[j], colPhi[j + 1]
+			local f = if p1 > p0 then (phi - p0) / (p1 - p0) else 0
+			lookup[m + 1] = (j - 1) + clamp01(f)
+		end
+		return colPhi, lookup
+	end
+	local columnAzimuths = DiskModel.columnAzimuths
+
+	function DiskModel.build(self: DiskModelState, check: (() -> ())?)
+		local chk = check or noCheck
+		while not self.tables:buildStep(0.0015) do
+			chk()
+		end
+	end
+
+	function DiskModel.solveGeometry(self: DiskModelState, inc: number, D: number, check: (() -> ())?, columns: { any }?)
+		local chk = check or noCheck
+		self.geometryValid = false
+		if abs(D - self.tables.D) > 1e-9 then
+			self.tables:setObserver(D, chk)
+		end
+
+		if inc < 1e-3 then inc = 1e-3 end
+		if inc > math.pi - 1e-3 then inc = math.pi - 1e-3 end
+		if abs(inc - math.pi / 2) < 5e-4 then
+			inc = if inc < math.pi / 2 then math.pi / 2 - 5e-4 else math.pi / 2 + 5e-4
+		end
+		local si, ci = sin(inc), cos(inc)
+		local sqD = sqrt(1 - 2 / D)
+		local uD = 1 / D
+		local nPhi = self.nPhi
+		local cols = nPhi + 1
+		local tabs = self.tables
+
+		local colPhi: { number }, colLookup: { number }
+		if columns then
+			colPhi, colLookup = columns[1], columns[2]
+		else
+			colPhi, colLookup = columnAzimuths(nPhi, ci)
+		end
+		local gam = table.create(cols, 0)
+		local dirX = table.create(cols, 0)
+		local dirY = table.create(cols, 0)
+		for j = 0, nPhi do
+			local phi = colPhi[j + 1]
+			local cphi, sphi = cos(phi), sin(phi)
+			local cg = si * cphi
+			if cg > 1 then cg = 1 elseif cg < -1 then cg = -1 end
+			gam[j + 1] = acos(cg)
+			local dx, dy = sphi, -cphi * ci
+			local l = sqrt(dx * dx + dy * dy)
+			if l < 1e-12 then
+				dx, dy, l = 0, 1, 1
+			end
+			dirX[j + 1] = dx / l
+			dirY[j + 1] = dy / l
+		end
+		for s = 1, 3 do
+			local K = self.sheetRows[s]
+			local px, py, pb, pc = self.posX[s], self.posY[s], self.impact[s], self.cosAlpha[s]
+			local ext = 0
+			local flip = if s == 2 then -1 else 1
+			for k = 1, K do
+				local trow = self.tableRow[s][k]
+				local base = (k - 1) * cols
+				for j = 1, cols do
+					local g = gam[j]
+					local target = if s == 1 then g elseif s == 2 then TAU - g else TAU + g
+					local b = tabs:solveB(trow, target)
+					local sinTh = b * sqD * uD
+					if sinTh > 0.985 then sinTh = 0.985 end
+					local rho = D * sinTh / sqrt(1 - sinTh * sinTh)
+					local dx, dy = dirX[j] * flip, dirY[j] * flip
+					local i = base + j
+					local x, y = rho * dx, rho * dy
+					px[i] = x
+					py[i] = y
+					pb[i] = b
+					pc[i] = dx
+					local e = max(abs(x), abs(y))
+					if e > ext then ext = e end
+				end
+				chk()
+			end
+			self.extent[s] = ext
+		end
+		self.colPhi = colPhi
+		self.colLookup = colLookup
+		self.inc = inc
+		self.D = D
+		self.geometryValid = true
+	end
+
+	local function smooth01(x: number): number
+		if x <= 0 then return 0 end
+		if x >= 1 then return 1 end
+		return x * x * (3 - 2 * x)
+	end
+
+	function DiskModel.shade(self: DiskModelState, sh: DiskShading, exposure: number, check: (() -> ())?): DiskAtlas
+		local chk = check or noCheck
+		local inc, D = self.inc, self.D
+		local si = sin(inc)
+		local W = self.atlasW
+		local lin = self.shadeScratch or table.create(W * HALF * 3, 0)
+		self.shadeScratch = lin
+		self.atlasParity = 1 - self.atlasParity
+		local slot = self.atlasSlots[self.atlasParity + 1]
+			or { alpha = table.create(W * HALF, 1), bytes = buffer.create(W * HALF * 4) }
+		self.atlasSlots[self.atlasParity + 1] = slot
+		local alpha = slot.alpha
+		local alphaRows: { number } = {}
+		local peak = 0
+		local sqD = sqrt(1 - 2 / D)
+		local rIn = self.rIn
+		local lookup = self.colLookup
+		local nPhi = self.nPhi
+		local cols = nPhi + 1
+
+		local colJ0 = table.create(W, 0)
+		local colF = table.create(W, 0)
+		for c = 0, W - 1 do
+			local lf = (c + 0.5) / W * COL_LOOKUP
+			local l0 = lf // 1
+			if l0 >= COL_LOOKUP then l0 = COL_LOOKUP - 1 end
+			local jf = lookup[l0 + 1] + (lookup[l0 + 2] - lookup[l0 + 1]) * (lf - l0)
+			local j0 = jf // 1
+			if j0 >= nPhi then j0 = nPhi - 1 end
+			colJ0[c + 1] = j0
+			colF[c + 1] = jf - j0
+		end
+		for row = 0, HALF - 1 do
+			local s, _, w = rowInfo(row)
+			local K = self.sheetRows[s]
+			local r = wToR(self, w)
+			local x = r / rIn
+			local F = x ^ -sh.emissivityIndex * smooth01((x - 1) / sh.innerTaper)
+			local Tbase = sh.innerTemperature * x ^ -sh.temperatureIndex
+			local omega = r ^ -1.5
+			local g0 = sqrt(1 - 3 / r) / sqD
+			local fade = 1
+			if w > sh.fadeStart then
+				local t = (w - sh.fadeStart) / (1 - sh.fadeStart)
+				fade = (1 - smooth01(t)) ^ sh.fadePower
+			end
+			local opacity = min(sqrt(max(fade, 0)), smooth01((x - 1) / (sh.innerTaper * 0.6)))
+			if opacity < 0.9999 then
+				table.insert(alphaRows, row)
+			end
+			local dop = sh.doppler
+
+			local kf = w * (K - 1)
+			local k0 = kf // 1
+			if k0 >= K - 1 then k0 = K - 2 end
+			if k0 < 0 then k0 = 0 end
+			local fk = kf - k0
+			local impact, cosA = self.impact[s], self.cosAlpha[s]
+			local rowBase = k0 * cols + 1
+			for c = 0, W - 1 do
+				local fj = colF[c + 1]
+				local i00 = rowBase + colJ0[c + 1]
+				local i10 = i00 + cols
+				local b0 = impact[i00] + (impact[i00 + 1] - impact[i00]) * fj
+				local b1 = impact[i10] + (impact[i10 + 1] - impact[i10]) * fj
+				local b = b0 + (b1 - b0) * fk
+				local c0 = cosA[i00] + (cosA[i00 + 1] - cosA[i00]) * fj
+				local c1 = cosA[i10] + (cosA[i10 + 1] - cosA[i10]) * fj
+				local ca = c0 + (c1 - c0) * fk
+				local g = g0 / (1 + omega * b * si * ca)
+				local geff = g0 * (g / g0) ^ dop
+				local T = Tbase * geff
+				if T < sh.minTemperature then T = sh.minTemperature elseif T > sh.maxTemperature then T = sh.maxTemperature end
+				local I = geff ^ 4 * F * exposure * fade
+				local cr, cg, cb = Spectrum.blackbody(T)
+				local o = row * W + c
+				lin[o * 3 + 1] = cr * I
+				lin[o * 3 + 2] = cg * I
+				lin[o * 3 + 3] = cb * I
+				alpha[o + 1] = opacity
+				local mx = max(cr, cg, cb) * I
+				if mx > peak then peak = mx end
+			end
+			if row % 8 == 7 then
+				chk()
+			end
+		end
+
+		do
+			local first, count = TEX_OFFSET[2], TEX_ROWS[2]
+			local kernel = { 0.0545, 0.2442, 0.4026, 0.2442, 0.0545 }
+			local blurred = self.blurScratch or table.create(count * W * 4, 0)
+			self.blurScratch = blurred
+			for pass = 1, 2 do
+				for m = 0, count - 1 do
+					for c = 0, W - 1 do
+						local r, g, b, a = 0, 0, 0, 0
+						for k = -2, 2 do
+							local mm = math.clamp(m + k, 0, count - 1)
+							local o = (first + mm) * W + c
+							local wk = kernel[k + 3]
+							r += lin[o * 3 + 1] * wk
+							g += lin[o * 3 + 2] * wk
+							b += lin[o * 3 + 3] * wk
+							a += alpha[o + 1] * wk
+						end
+						local q = (m * W + c) * 4
+						blurred[q + 1], blurred[q + 2], blurred[q + 3], blurred[q + 4] = r, g, b, a
+					end
+				end
+				for m = 0, count - 1 do
+					for c = 0, W - 1 do
+						local o = (first + m) * W + c
+						local q = (m * W + c) * 4
+						lin[o * 3 + 1], lin[o * 3 + 2], lin[o * 3 + 3] = blurred[q + 1], blurred[q + 2], blurred[q + 3]
+						alpha[o + 1] = blurred[q + 4]
+					end
+				end
+				chk()
+				local _ = pass
+			end
+
+			for m = count, count + 3 do
+				for c = 0, W - 1 do
+					local src = (first + count - 1) * W + c
+					local dst = (first + m) * W + c
+					lin[dst * 3 + 1], lin[dst * 3 + 2], lin[dst * 3 + 3] = lin[src * 3 + 1], lin[src * 3 + 2], lin[src * 3 + 3]
+					alpha[dst + 1] = alpha[src + 1]
+				end
+			end
+			for m = 0, count - 1 do
+				if alpha[(first + m) * W + 1] < 0.9999 and not table.find(alphaRows, first + m) then
+					table.insert(alphaRows, first + m)
+				end
+			end
+		end
+		if peak <= 0 then peak = 1 end
+		local inv = 4096 / peak
+		local lut = SRGB_LUT
+		local out = slot.bytes
+		for o = 0, W * HALF - 1 do
+			local p = o * 4
+			local a = lin[o * 3 + 1] * inv
+			local b = lin[o * 3 + 2] * inv
+			local c = lin[o * 3 + 3] * inv
+			buffer.writeu8(out, p, lut[(if a > 4096 then 4096 else a // 1) + 1])
+			buffer.writeu8(out, p + 1, lut[(if b > 4096 then 4096 else b // 1) + 1])
+			buffer.writeu8(out, p + 2, lut[(if c > 4096 then 4096 else c // 1) + 1])
+			buffer.writeu8(out, p + 3, math.floor(alpha[o + 1] * 255 + 0.5))
+			if o % 4096 == 4095 then
+				chk()
+			end
+		end
+		return {
+			width = W,
+			bytes = out,
+			alpha = alpha,
+			peak = peak,
+			alphaRows = alphaRows,
+		}
+	end
+
+	function DiskModel.writeAtlas(atlas: DiskAtlas, dst: buffer, wB: number, kA: number)
+		local halfBytes = atlas.width * HALF * 4
+		buffer.copy(dst, 0, atlas.bytes, 0, halfBytes)
+		buffer.copy(dst, halfBytes, atlas.bytes, 0, halfBytes)
+		DiskModel.writeAtlasAlphaA(atlas, dst, wB, kA)
+	end
+
+	function DiskModel.writeAtlasAlphaA(atlas: DiskAtlas, dst: buffer, wB: number, kA: number)
+		local W = atlas.width
+		local alpha = atlas.alpha
+		local doubledEnd = TEX_OFFSET[2]
+		for _, row in atlas.alphaRows do
+			local doubled = row < doubledEnd
+			for o = row * W, row * W + W - 1 do
+				local al = alpha[o + 1]
+				local a
+				if al >= 0.9999 then
+					a = 1
+				else
+					local den = 1 - al * wB
+					local target = if den > 1e-6 then al * (1 - wB) / den else 0
+					if target > 1 then target = 1 elseif target < 0 then target = 0 end
+					a = if doubled then (1 - sqrt(1 - target)) / kA else target / kA
+					if a > 1 then a = 1 end
+				end
+				buffer.writeu8(dst, o * 4 + 3, math.floor(a * 255 + 0.5))
+			end
+		end
+	end
+
+	function DiskModel.topology(self: DiskModelState, s: number, half: number): ({ number }, { number }, { number })
+		local K = self.sheetRows[s]
+		local nPhi = self.nPhi
+		local cols = nPhi + 1
+		local us = table.create(K * cols, 0)
+		local vs = table.create(K * cols, 0)
+		for k = 1, K do
+			local w = (k - 1) / (K - 1)
+			local v = DiskModel.vOfW(self, s, w, half)
+			for j = 0, nPhi do
+				local i = (k - 1) * cols + j + 1
+				us[i] = j / nPhi
+				vs[i] = v
+			end
+		end
+		local tris = table.create((K - 1) * nPhi * 6, 0)
+		local n = 0
+		for k = 1, K - 1 do
+			for j = 0, nPhi - 1 do
+				local a = (k - 1) * cols + j + 1
+				local b = a + cols
+				tris[n + 1], tris[n + 2], tris[n + 3] = a, b, b + 1
+				tris[n + 4], tris[n + 5], tris[n + 6] = a, b + 1, a + 1
+				n += 6
+			end
+		end
+		return us, vs, tris
+	end
+
+	function DiskModel.maskRowInfo(self: DiskModelState, baseRows: number): ({ number }, { number })
+		local src = table.create(self.texH, 0)
+		local spd = table.create(self.texH, 0)
+		for row = 0, self.texH - 1 do
+			local _, _, w = rowInfo(row % HALF)
+			local r = wToR(self, w)
+			src[row + 1] = math.clamp(math.floor(w * (baseRows - 1) + 0.5), 0, baseRows - 1)
+			spd[row + 1] = (self.rIn / r) ^ 1.5
+		end
+		return src, spd
+	end
+
+	return DiskModel
+end)()
+
+local Lensing = (function()
+
+	local Physics = Physics
+
+	local Lensing = {}
+	Lensing.__index = Lensing
+
+	local BC = Physics.BC
+	local sqrt, asin, sin = math.sqrt, math.asin, math.sin
+
+	function Lensing.new(tables: PhysicsTables, D: number, check: (() -> ())?): Lens
+		local uD = 1 / D
+		local lapse = sqrt(1 - 2 * uD)
+		local th, bb = {}, {}
+		local function push(b: number, psip: number)
+			local s = b * lapse * uD
+			if s >= 1 then
+				return
+			end
+			local theta = asin(s)
+			local psiInf = 2 * psip - Physics.psiObserver(b, uD)
+			table.insert(th, theta)
+			table.insert(bb, math.pi - psiInf)
+			if check and #th % 64 == 0 then
+				check()
+			end
+		end
+
+		for j = #tables.bB, 1, -1 do
+			local b = tables.bB[j]
+			local pp = tables.psipB[j]
+			if pp == pp and b > BC then
+				push(b, pp)
+			end
+		end
+		local bHi = tables.bA[#tables.bA]
+		for j = 1, #tables.bA do
+			local b = tables.bA[j]
+			local pp = tables.psipA[j]
+			if pp == pp and b > BC * 1.0001 then
+				push(b, pp)
+			end
+		end
+
+		local bLimit = 0.9998 * D / lapse
+		local b = bHi * 1.05
+		while b < bLimit do
+			local psip = 0.5 * (math.pi + Physics.weakDeflection(b))
+			push(b, psip)
+			b *= 1.04
+		end
+		push(bLimit, 0.5 * (math.pi + Physics.weakDeflection(bLimit)))
+
+		local idx = table.create(#th, 0)
+		for i = 1, #th do
+			idx[i] = i
+		end
+		table.sort(idx, function(a, c)
+			return th[a] < th[c]
+		end)
+		local th2, bb2 = table.create(#th, 0), table.create(#th, 0)
+		local n = 0
+		for _, i in idx do
+
+			if n == 0 or (th[i] > th2[n] and bb[i] > bb2[n]) then
+				n += 1
+				th2[n] = th[i]
+				bb2[n] = bb[i]
+			end
+		end
+		local self = {
+			D = D,
+			thetaC = Physics.shadowAngle(D),
+			th = th2,
+			bb = bb2,
+			n = n,
+			thetaMax = th2[n],
+		}
+		return (setmetatable(self, Lensing) :: any) :: Lens
+	end
+
+	local function invert(self: Lens, target: number): (number, number)
+		local th, bb, n = self.th, self.bb, self.n
+		if target <= bb[1] then
+			return th[1], (th[2] - th[1]) / (bb[2] - bb[1])
+		end
+		if target >= bb[n] then
+
+			local theta = target
+			for _ = 1, 4 do
+				local b = self.D * sin(theta) / sqrt(1 - 2 / self.D)
+				theta = target + Physics.weakDeflection(math.max(b, BC * 2))
+			end
+			return theta, 1
+		end
+		local lo, hi = 1, n
+		while hi - lo > 1 do
+			local mid = (lo + hi) // 2
+			if bb[mid] <= target then lo = mid else hi = mid end
+		end
+		local t = (target - bb[lo]) / (bb[hi] - bb[lo])
+		local slope = (th[hi] - th[lo]) / (bb[hi] - bb[lo])
+		return th[lo] + t * (th[hi] - th[lo]), slope
+	end
+
+	function Lensing.buildGrid(tables: PhysicsTables, D: number, N: number, check: (() -> ())?): LensGrid
+		local lens = Lensing.new(tables, D, check)
+		local dBeta = math.pi / N
+		local th1 = table.create(N + 2, 0)
+		local th2 = table.create(N + 2, 0)
+		for j = 0, N + 1 do
+			local beta = math.min(j * dBeta, math.pi)
+			th1[j + 1] = (invert(lens, beta))
+			th2[j + 1] = (invert(lens, -beta))
+			if check and j % 128 == 127 then
+				check()
+			end
+		end
+		return {
+			D = D,
+			N = N,
+			dBeta = dBeta,
+			th1 = th1,
+			th2 = th2,
+			thetaC = lens.thetaC,
+		}
+	end
+
+	return Lensing
+end)()
+
+local StarCatalog = (function()
+
+	local Spectrum = Spectrum
+
+	local StarCatalog = {}
+
+	local function makeRng(seed: number): () -> number
+		local state = bit32.bxor(math.floor(seed) % 4294967296, 0x9E3779B9)
+		if state == 0 then
+			state = 0x1234567
+		end
+		return function(): number
+			state = bit32.bxor(state, bit32.lshift(state, 13))
+			state = bit32.bxor(state, bit32.rshift(state, 17))
+			state = bit32.bxor(state, bit32.lshift(state, 5))
+			return state / 4294967296
+		end
+	end
+
+	local function gaussian(rng: () -> number): number
+		local u1 = math.max(rng(), 1e-12)
+		local u2 = rng()
+		return math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2)
+	end
+
+	function StarCatalog.generate(count: number, seed: number, magLimit: number, check: (() -> ())?): StarCatalogData
+		local rng = makeRng(seed)
+		local cat: StarCatalogData = {
+			count = count,
+			x = table.create(count, 0),
+			y = table.create(count, 0),
+			z = table.create(count, 0),
+			lum = table.create(count, 0),
+			r = table.create(count, 0),
+			g = table.create(count, 0),
+			b = table.create(count, 0),
+		}
+
+		local nx, ny, nz = 0.35, 0.5, 0.79
+		local nl = math.sqrt(nx * nx + ny * ny + nz * nz)
+		nx, ny, nz = nx / nl, ny / nl, nz / nl
+
+		local ax, ay, az = 0.0, nz, -ny
+		local al = math.sqrt(ax * ax + ay * ay + az * az)
+		ax, ay, az = ax / al, ay / al, az / al
+		local bx, by, bz = ny * az - nz * ay, nz * ax - nx * az, nx * ay - ny * ax
+		for i = 1, count do
+			local x, y, z
+			if rng() < 0.2 then
+				local lon = rng() * 2 * math.pi
+				local lat = math.rad(22) * gaussian(rng)
+				local cl = math.cos(lat)
+				x = cl * (math.cos(lon) * ax + math.sin(lon) * bx) + math.sin(lat) * nx
+				y = cl * (math.cos(lon) * ay + math.sin(lon) * by) + math.sin(lat) * ny
+				z = cl * (math.cos(lon) * az + math.sin(lon) * bz) + math.sin(lat) * nz
+			else
+				z = 2 * rng() - 1
+				local t = 2 * math.pi * rng()
+				local s = math.sqrt(1 - z * z)
+				x, y = s * math.cos(t), s * math.sin(t)
+			end
+			cat.x[i], cat.y[i], cat.z[i] = x, y, z
+
+			local u = rng()
+			local lo, hi = 10 ^ (0.35 * -1), 10 ^ (0.35 * magLimit)
+			local m = math.log10(lo + u * (hi - lo)) / 0.35
+			cat.lum[i] = 10 ^ (-0.4 * (m + 1))
+
+			local tsel = rng()
+			local T
+			if tsel < 0.12 then
+				T = 3000 + 1000 * rng()
+			elseif tsel < 0.88 then
+				T = 4500 + 3000 * rng()
+			else
+				T = 8000 + 5000 * rng()
+			end
+			local cr, cg, cb = Spectrum.blackbody(T)
+
+			local sat = 0.35
+			cat.r[i] = 1 - sat + sat * cr
+			cat.g[i] = 1 - sat + sat * cg
+			cat.b[i] = 1 - sat + sat * cb
+			if check and i % 256 == 0 then
+				check()
+			end
+		end
+		return cat
+	end
+
+	return StarCatalog
+end)()
+
+local Sky = (function()
+
+	local AssetService = game:GetService("AssetService")
+	local Lighting = game:GetService("Lighting")
+
+	local StarCatalog = StarCatalog
+
+	local Sky = {}
+	Sky.__index = Sky
+
+	local sqrt, acos, sin, cos, floor, abs, max, min, log10 =
+		math.sqrt, math.acos, math.sin, math.cos, math.floor, math.abs, math.max, math.min, math.log10
+
+	local BUCKET_GRID = 8
+	local MU_CAP = 40
+	local MAG_LIMIT = 8.5
+	local MAG_SHOWN = 7.2
+	local FLUX_MIN = 10 ^ (-0.4 * (MAG_SHOWN + 1))
+
+	local CLASS_EDGE = { 1.5, 4 }
+	local EPS_ANGLE = { math.rad(0.004), math.rad(0.05), math.rad(0.5) }
+	local EPS_DIST = { 5e-4, 5e-3, 5e-2 }
+
+	local function makeDot(): EditableImage?
+		local ok, img = pcall(function()
+			return AssetService:CreateEditableImage({ Size = Vector2.new(16, 16) })
+		end)
+		if not ok or img == nil then
+			return nil
+		end
+		local buf = buffer.create(16 * 16 * 4)
+		for y = 0, 15 do
+			for x = 0, 15 do
+				local dx, dy = x - 7.5, y - 7.5
+				local r2 = dx * dx + dy * dy
+				local a = math.exp(-r2 / (2 * 2.9 * 2.9))
+
+				a = 0.86 * a + 0.14 * math.exp(-r2 / (2 * 5.5 * 5.5))
+				if r2 > 7.9 * 7.9 then
+					a = 0
+				end
+				local o = (y * 16 + x) * 4
+				buffer.writeu8(buf, o, 255)
+				buffer.writeu8(buf, o + 1, 255)
+				buffer.writeu8(buf, o + 2, 255)
+				buffer.writeu8(buf, o + 3, floor(math.clamp(a, 0, 1) * 255 + 0.5))
+			end
+		end
+		local wrote = pcall(function()
+			(img :: EditableImage):WritePixelsBuffer(Vector2.zero, Vector2.new(16, 16), buf)
+		end)
+		if not wrote then
+			(img :: EditableImage):Destroy()
+			return nil
+		end
+		return img
+	end
+
+	local function bucketOf(x: number, y: number, z: number): number
+		local ax, ay, az = abs(x), abs(y), abs(z)
+		local face, u, v
+		if ax >= ay and ax >= az then
+			face = if x > 0 then 0 else 1
+			u, v = y / ax, z / ax
+		elseif ay >= az then
+			face = if y > 0 then 2 else 3
+			u, v = x / ay, z / ay
+		else
+			face = if z > 0 then 4 else 5
+			u, v = x / az, y / az
+		end
+		local iu = min(BUCKET_GRID - 1, floor((u + 1) * 0.5 * BUCKET_GRID))
+		local iv = min(BUCKET_GRID - 1, floor((v + 1) * 0.5 * BUCKET_GRID))
+		return face * BUCKET_GRID * BUCKET_GRID + iv * BUCKET_GRID + iu + 1
+	end
+
+	local function buildCatalog(self: SkyState, check: () -> ())
+		local catalog = StarCatalog.generate(self.config.starCount, 20251, MAG_LIMIT, check)
+		local nb = 6 * BUCKET_GRID * BUCKET_GRID
+		local bucketStars: { { number } } = {}
+		for b = 1, nb do
+			bucketStars[b] = {}
+		end
+		for i = 1, catalog.count do
+			local b = bucketOf(catalog.x[i], catalog.y[i], catalog.z[i])
+			table.insert(bucketStars[b], i)
+		end
+
+		local lum = catalog.lum
+		for b = 1, nb do
+			table.sort(bucketStars[b], function(i, j)
+				return lum[i] > lum[j]
+			end)
+		end
+		check()
+		local n = catalog.count
+		self.cacheCode = table.create(n, 0)
+		self.cX1, self.cY1, self.cZ1, self.cF1 = table.create(n, 0), table.create(n, 0), table.create(n, 0), table.create(n, 0)
+		self.cX2, self.cY2, self.cZ2, self.cF2 = table.create(n, 0), table.create(n, 0), table.create(n, 0), table.create(n, 0)
+		local bx, by, bz, br = table.create(nb, 0), table.create(nb, 0), table.create(nb, 0), table.create(nb, 0)
+		for b = 1, nb do
+			local list = bucketStars[b]
+			local sx, sy, sz = 0, 0, 0
+			for _, i in list do
+				sx += catalog.x[i]
+				sy += catalog.y[i]
+				sz += catalog.z[i]
+			end
+			local l = sqrt(sx * sx + sy * sy + sz * sz)
+			if l > 0 then
+				sx, sy, sz = sx / l, sy / l, sz / l
+			else
+				sx, sy, sz = 0, 1, 0
+			end
+			local rad = 0
+			for _, i in list do
+				local c = math.clamp(sx * catalog.x[i] + sy * catalog.y[i] + sz * catalog.z[i], -1, 1)
+				rad = max(rad, acos(c))
+			end
+			bx[b], by[b], bz[b], br[b] = sx, sy, sz, rad
+			if b % 32 == 0 then
+				check()
+			end
+		end
+		self.catalog = catalog
+		self.bucketStars = bucketStars
+		self.bucketDirX, self.bucketDirY, self.bucketDirZ, self.bucketRadius = bx, by, bz, br
+		self.ready = true
+	end
+
+	function Sky.new(config: SkyConfig, parentFolder: Instance, playerGui: Instance, check: () -> ()): SkyState?
+		local dot = makeDot()
+		if dot == nil then
+			return nil
+		end
+		local anchor = Instance.new("Part")
+		anchor.Name = "StarfieldAnchor"
+		anchor.Anchored = true
+		anchor.CanCollide = false
+		anchor.CanQuery = false
+		anchor.CanTouch = false
+		anchor.CastShadow = false
+		anchor.Transparency = 1
+		anchor.Size = Vector3.new(0.05, 0.05, 0.05)
+		anchor.Parent = parentFolder
+
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "BlackHoleStarfield"
+		gui.ResetOnSpawn = false
+		gui.Adornee = anchor
+		gui.AlwaysOnTop = false
+		gui.LightInfluence = 0
+		gui.Brightness = 1.6
+		gui.ClipsDescendants = true
+		gui.MaxDistance = math.huge
+		gui.Size = UDim2.fromOffset(800, 600)
+		gui.Enabled = false
+		gui.Parent = playerGui
+
+		local self: SkyState = {
+			config = config,
+			ready = false,
+			job = nil,
+			catalog = { count = 0, x = {}, y = {}, z = {}, lum = {}, r = {}, g = {}, b = {} },
+			bucketDirX = {},
+			bucketDirY = {},
+			bucketDirZ = {},
+			bucketRadius = {},
+			bucketStars = {},
+			anchor = anchor,
+			gui = gui,
+			dot = dot,
+			labels = {},
+			labelKey = {},
+			labelX = {},
+			labelY = {},
+			labelSize = {},
+			labelAlpha = {},
+			labelFrame = {},
+			keyLabel = {},
+			freeLabels = {},
+			cacheCode = {},
+			cX1 = {},
+			cY1 = {},
+			cZ1 = {},
+			cF1 = {},
+			cX2 = {},
+			cY2 = {},
+			cZ2 = {},
+			cF2 = {},
+			epoch = { 1, 1, 1 },
+			refGrid = nil,
+			refO = { Vector3.zero, Vector3.zero, Vector3.zero },
+			refD = { 0, 0, 0 },
+			labelFlux = {},
+			frame = 0,
+			viewport = Vector2.zero,
+			lastSignature = "",
+			visibleCount = 0,
+			createdThisFrame = 0,
+			labelsDeferred = false,
+			shownAt = nil,
+			guiGone = nil,
+			skyStarRestore = nil,
+			destroyed = false,
+		}
+		setmetatable(self :: any, Sky)
+
+		self.guiGone = gui.Destroying:Connect(function()
+			Sky.destroy(self)
+		end)
+		self.job = coroutine.create(function()
+			buildCatalog(self, check)
+		end)
+		if config.replaceSkyStars then
+			local skyObj = Lighting:FindFirstChildOfClass("Sky")
+			if skyObj then
+				self.skyStarRestore = { sky = skyObj, count = skyObj.StarCount }
+				skyObj.StarCount = 0
+			end
+		end
+		return self
+	end
+
+	local FADE_IN = 0.8
+
+	local function newLabel(self: SkyState): number
+		local label = Instance.new("ImageLabel")
+		label.Name = "Star"
+		label.BackgroundTransparency = 1
+		label.BorderSizePixel = 0
+		label.AnchorPoint = Vector2.new(0.5, 0.5)
+		label.ScaleType = Enum.ScaleType.Stretch
+		label.ImageContent = Content.fromObject(self.dot :: EditableImage)
+		label.Visible = false
+		label.Parent = self.gui
+		table.insert(self.labels, label)
+		local n = #self.labels
+		self.labelKey[n] = 0
+		self.labelX[n] = -1e9
+		self.labelY[n] = -1e9
+		self.labelSize[n] = -1
+		self.labelAlpha[n] = -1
+		self.labelFlux[n] = -1
+		self.labelFrame[n] = 0
+		return n
+	end
+
+	local function drawImage(self: SkyState, key: number, star: number, x: number, y: number, f: number)
+		local li = self.keyLabel[key]
+		local fresh = false
+		if li == nil then
+			local free = self.freeLabels
+			local n = #free
+			if n > 0 then
+				li = free[n]
+				free[n] = nil
+			elseif #self.labels < self.config.maxLabels then
+				if self.createdThisFrame >= 300 then
+
+					self.labelsDeferred = true
+					return
+				end
+				self.createdThisFrame += 1
+				li = newLabel(self)
+			else
+				return
+			end
+			self.keyLabel[key] = li
+			self.labelKey[li] = key
+			fresh = true
+		end
+		local idx = li :: number
+		local label = self.labels[idx]
+		self.labelFrame[idx] = self.frame
+		if fresh then
+			local cat = self.catalog
+			label.ImageColor3 = Color3.new(cat.r[star], cat.g[star], cat.b[star])
+			label.Visible = true
+		end
+		if abs(x - self.labelX[idx]) > 0.05 or abs(y - self.labelY[idx]) > 0.05 then
+			self.labelX[idx] = x
+			self.labelY[idx] = y
+			label.Position = UDim2.fromOffset(x, y)
+		end
+		if f == self.labelFlux[idx] then
+			return
+		end
+		self.labelFlux[idx] = f
+
+		local lf = log10(f / FLUX_MIN)
+		local size = 2.2 + 0.4 * max(lf, 0) + 1.5 * max(lf - 3.3, 0)
+		size = floor(min(size, 9) * 4 + 0.5) / 4
+		local alpha = math.clamp(0.3 + 0.7 * lf / 3.3, 0, 1)
+		if lf < 0.2 then
+			local t = max(lf, 0) / 0.2
+			alpha *= t * t * (3 - 2 * t)
+		end
+		local shownAt = self.shownAt
+		if shownAt then
+			local t = min((os.clock() - shownAt) / FADE_IN, 1)
+			alpha *= t * t * (3 - 2 * t)
+		end
+		alpha = floor(alpha * 64 + 0.5) / 64
+		if size ~= self.labelSize[idx] then
+			self.labelSize[idx] = size
+			label.Size = UDim2.fromOffset(size, size)
+		end
+		if alpha ~= self.labelAlpha[idx] then
+			self.labelAlpha[idx] = alpha
+			label.ImageTransparency = 1 - alpha
+		end
+	end
+
+	function Sky.update(self: SkyState, camera: Camera, lens: SkyLens?)
+		if self.destroyed or not self.ready then
+			return
+		end
+		if self.shownAt == nil then
+			self.shownAt = os.clock()
+			self.gui.Enabled = true
+		end
+		local fading = os.clock() - (self.shownAt :: number) < FADE_IN + 0.1
+		local viewport = camera.ViewportSize
+		if viewport.X < 2 or viewport.Y < 2 then
+			return
+		end
+		local camCF = camera.CFrame
+		local fovY = math.rad(camera.FieldOfView)
+		local camPos = camCF.Position
+
+		local dist = self.config.minDistance
+		if lens then
+			dist = max(dist, lens.farDistance)
+		end
+		dist = min(dist, 95000)
+		self.anchor.CFrame = CFrame.new(camPos + camCF.LookVector * dist)
+		if viewport ~= self.viewport then
+			self.viewport = viewport
+			self.gui.Size = UDim2.fromOffset(viewport.X, viewport.Y)
+			self.lastSignature = ""
+		end
+
+		local sig: string
+		if lens then
+			local p = lens.position
+			sig = string.format(
+				"%.5f %.5f %.5f %.5f %.5f %.5f %.4f %.4f %.4f %.4f %.4f %.6f",
+				camCF.LookVector.X, camCF.LookVector.Y, camCF.LookVector.Z,
+				camCF.UpVector.X, camCF.UpVector.Y, camCF.UpVector.Z,
+				p.X - camPos.X, p.Y - camPos.Y, p.Z - camPos.Z,
+				fovY, lens.massStuds, lens.grid.D
+			)
+		else
+			sig = string.format(
+				"%.5f %.5f %.5f %.5f %.5f %.5f %.4f",
+				camCF.LookVector.X, camCF.LookVector.Y, camCF.LookVector.Z,
+				camCF.UpVector.X, camCF.UpVector.Y, camCF.UpVector.Z, fovY
+			)
+		end
+		if sig == self.lastSignature and not fading then
+			return
+		end
+		if fading then
+			for k = 1, #self.labels do
+				self.labelFlux[k] = -1
+			end
+		end
+		self.lastSignature = sig
+		self.createdThisFrame = 0
+		self.labelsDeferred = false
+		self.frame += 1
+		local frame = self.frame
+
+		local vw, vh = viewport.X, viewport.Y
+		local cx, cy = vw * 0.5, vh * 0.5
+		local focal = cy / math.tan(fovY * 0.5)
+		local rgt, up, look = camCF.RightVector, camCF.UpVector, camCF.LookVector
+		local rx, ry, rz = rgt.X, rgt.Y, rgt.Z
+		local ux, uy, uz = up.X, up.Y, up.Z
+		local lx, ly, lz = look.X, look.Y, look.Z
+		local margin = 12
+
+		local halfDiag = math.atan(sqrt(cx * cx + cy * cy) / focal) + 0.02
+
+		local cat = self.catalog
+		local X, Y, Z, L = cat.x, cat.y, cat.z, cat.lum
+		local bright = self.config.starBrightness
+		local starCount = cat.count
+
+		local lensing = false
+		local ox, oy, oz = 0, 0, 1
+		local th1: { number }, th2: { number } = {}, {}
+		local dBeta, gridN = 1, 1
+		local beta2Max = 0
+		local holeInView = false
+		local einstein = 0
+		if lens then
+			local rel = lens.position - camPos
+			local d = rel.Magnitude
+			if d > 1e-3 then
+				lensing = true
+				local O = rel / d
+				ox, oy, oz = O.X, O.Y, O.Z
+				local g = lens.grid
+				th1, th2, dBeta, gridN = g.th1, g.th2, g.dBeta, g.N
+
+				beta2Max = math.rad(60)
+				einstein = g.th1[1]
+				local c = math.clamp(ox * lx + oy * ly + oz * lz, -1, 1)
+				holeInView = acos(c) - einstein < halfDiag
+
+				local firstGrid = self.refGrid == nil
+				self.refGrid = g
+				for k = 1, 3 do
+					local cosMove = math.clamp(O:Dot(self.refO[k]), -1, 1)
+					if firstGrid or acos(cosMove) > EPS_ANGLE[k] or abs(g.D / self.refD[k] - 1) > EPS_DIST[k] then
+						self.epoch[k] += 1
+						self.refO[k], self.refD[k] = O, g.D
+					end
+				end
+			end
+		end
+
+		local function project(dx: number, dy: number, dz: number): (number, number, boolean)
+			local zc = dx * lx + dy * ly + dz * lz
+			if zc <= 1e-4 then
+				return 0, 0, false
+			end
+			local px = cx + (dx * rx + dy * ry + dz * rz) / zc * focal
+			local py = cy - (dx * ux + dy * uy + dz * uz) / zc * focal
+			if px < -margin or px > vw + margin or py < -margin or py > vh + margin then
+				return 0, 0, false
+			end
+			return px, py, true
+		end
+
+		local function mu1At(beta: number): number
+			local sb = sin(beta)
+			if sb < 1e-4 then
+				return MU_CAP
+			end
+			local xg = beta / dBeta
+			local j = min(floor(xg), gridN - 1)
+			local a0, a1 = th1[j + 1], th1[j + 2]
+			local t = a0 + (a1 - a0) * (xg - j)
+			return min(sin(t) / sb * (a1 - a0) / dBeta, MU_CAP)
+		end
+		local function mu2At(beta: number): number
+			local sb = sin(beta)
+			if sb < 1e-4 then
+				return MU_CAP
+			end
+			local xg = beta / dBeta
+			local j = min(floor(xg), gridN - 1)
+			local a0, a1 = th2[j + 1], th2[j + 2]
+			local t = a0 + (a1 - a0) * (xg - j)
+			return min(abs(sin(t) / sb * (a1 - a0) / dBeta), MU_CAP)
+		end
+
+		local cacheCode = self.cacheCode
+		local cX1, cY1, cZ1, cF1 = self.cX1, self.cY1, self.cZ1, self.cF1
+		local cX2, cY2, cZ2, cF2 = self.cX2, self.cY2, self.cZ2, self.cF2
+		local code1, code2, code3 = self.epoch[1] * 3, self.epoch[2] * 3 + 1, self.epoch[3] * 3 + 2
+
+		local bdx, bdy, bdz, brad = self.bucketDirX, self.bucketDirY, self.bucketDirZ, self.bucketRadius
+		for b = 1, #bdx do
+			local cxb, cyb, czb, rb = bdx[b], bdy[b], bdz[b], brad[b]
+			local gamma = acos(math.clamp(cxb * lx + cyb * ly + czb * lz, -1, 1))
+			local stars = self.bucketStars[b]
+			if not lensing then
+				if gamma - rb < halfDiag then
+					for _, i in stars do
+						local f = L[i] * bright
+						if f < FLUX_MIN then
+							break
+						end
+						local px, py, vis = project(X[i], Y[i], Z[i])
+						if vis then
+							drawImage(self, i, i, px, py, f)
+						end
+					end
+				end
+			else
+				local betaC = acos(math.clamp(cxb * ox + cyb * oy + czb * oz, -1, 1))
+				local betaMin = max(betaC - rb, 0)
+				local jg = min(floor(betaMin / dBeta), gridN)
+				local deflect = max(th1[jg + 1] - jg * dBeta, 0)
+				local primary = gamma - rb - deflect < halfDiag
+				local secondary = holeInView and betaMin < beta2Max
+				if primary or secondary then
+					local muBound = if primary then mu1At(betaMin) else 0
+					if secondary then
+						muBound = max(muBound, mu2At(betaMin))
+					end
+					local code = if betaMin < CLASS_EDGE[1] * einstein
+						then code1
+						elseif betaMin < CLASS_EDGE[2] * einstein then code2
+						else code3
+					for _, i in stars do
+						local f0 = L[i] * bright
+						if f0 * muBound < FLUX_MIN then
+							break
+						end
+						if cacheCode[i] ~= code then
+
+							cacheCode[i] = code
+							local sx, sy, sz = X[i], Y[i], Z[i]
+							local cb = math.clamp(sx * ox + sy * oy + sz * oz, -1, 1)
+							local beta = acos(cb)
+							local ex, ey, ez = sx - cb * ox, sy - cb * oy, sz - cb * oz
+							local sb = sqrt(ex * ex + ey * ey + ez * ez)
+							if sb < 1e-7 then
+
+								ex, ey, ez = oy, -ox, 0
+								local l2 = sqrt(ex * ex + ey * ey)
+								if l2 < 1e-6 then
+									ex, ey, ez = 0, oz, -oy
+									l2 = sqrt(ey * ey + ez * ez)
+								end
+								ex, ey, ez = ex / l2, ey / l2, ez / l2
+								sb = 1e-7
+							else
+								ex, ey, ez = ex / sb, ey / sb, ez / sb
+							end
+							local xg = beta / dBeta
+							local j = min(floor(xg), gridN - 1)
+							local fr = xg - j
+							local sbeta = max(sb, 1e-4)
+							local a0, a1 = th1[j + 1], th1[j + 2]
+							local t1 = a0 + (a1 - a0) * fr
+							local m1 = min(sin(t1) / sbeta * (a1 - a0) / dBeta, MU_CAP)
+							local c1, s1 = cos(t1), sin(t1)
+							cX1[i], cY1[i], cZ1[i], cF1[i] = c1 * ox + s1 * ex, c1 * oy + s1 * ey, c1 * oz + s1 * ez, m1
+							if beta < beta2Max then
+								local b0, b1 = th2[j + 1], th2[j + 2]
+								local t2 = b0 + (b1 - b0) * fr
+								local m2 = min(abs(sin(t2) / sbeta * (b1 - b0) / dBeta), MU_CAP)
+								local c2, s2 = cos(t2), sin(t2)
+								cX2[i], cY2[i], cZ2[i], cF2[i] = c2 * ox - s2 * ex, c2 * oy - s2 * ey, c2 * oz - s2 * ez, m2
+							else
+								cF2[i] = 0
+							end
+						end
+						if primary then
+							local f = f0 * cF1[i]
+							if f >= FLUX_MIN then
+								local px, py, vis = project(cX1[i], cY1[i], cZ1[i])
+								if vis then
+									drawImage(self, i, i, px, py, f)
+								end
+							end
+						end
+						if secondary then
+							local f = f0 * cF2[i]
+							if f >= FLUX_MIN then
+								local px, py, vis = project(cX2[i], cY2[i], cZ2[i])
+								if vis then
+									drawImage(self, starCount + i, i, px, py, f)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+
+		local visible = 0
+		local keyLabel = self.keyLabel
+		local labelFrame, labelKey, labels, free = self.labelFrame, self.labelKey, self.labels, self.freeLabels
+		for li = 1, #labels do
+			local key = labelKey[li]
+			if key ~= 0 then
+				if labelFrame[li] ~= frame then
+					labels[li].Visible = false
+					keyLabel[key] = nil
+					labelKey[li] = 0
+					self.labelX[li] = -1e9
+					table.insert(free, li)
+				else
+					visible += 1
+				end
+			end
+		end
+		self.visibleCount = visible
+		if self.labelsDeferred then
+			self.lastSignature = ""
+		end
+	end
+
+	function Sky.hide(self: SkyState)
+		if not self.destroyed and self.shownAt ~= nil then
+			self.shownAt = nil
+			self.gui.Enabled = false
+			self.lastSignature = ""
+		end
+	end
+
+	function Sky.destroy(self: SkyState)
+		if self.destroyed then
+			return
+		end
+		self.destroyed = true
+		if self.guiGone then
+			self.guiGone:Disconnect()
+			self.guiGone = nil
+		end
+		local restore = self.skyStarRestore
+		if restore then
+			restore.sky.StarCount = restore.count
+		end
+		self.skyStarRestore = nil
+		self.gui:Destroy()
+		self.anchor:Destroy()
+		if self.dot then
+			self.dot:Destroy()
+			self.dot = nil
+		end
+		table.clear(self.labels)
+		table.clear(self.keyLabel)
+	end
+
+	return Sky
+end)()
+
+local Renderer = (function()
+
+	local AssetService = game:GetService("AssetService")
+
+	local Physics = Physics
+	local DiskModel = DiskModel
+	local Turbulence = Turbulence
+
+	local Renderer = {}
+	Renderer.__index = Renderer
+
+	local TAU = 2 * math.pi
+	local BC = Physics.BC
+	local sqrt, sin, cos, acos, atan2, max, min, abs, floor, clamp =
+		math.sqrt, math.sin, math.cos, math.acos, math.atan2, math.max, math.min, math.abs, math.floor, math.clamp
+
+	local MASK_W = 1024
+	local BASE_ROWS = 84
+	local FLAT_ROW = BASE_ROWS
+	local FLAT_VALUE = 0.82
+	local PHASES = 4
+	local EXPOSURE = 3.5
+	local LAYER_A_OPACITY = 0.98
+	local CROSSFADE = 0.35
+	local RESET_DIP = 0.03
+	local R_REF = 10
+
+	local VIEW_INC_EPS = math.rad(0.12)
+	local VIEW_INC_EPS_MAX = math.rad(1.5)
+	local VIEW_DIST_EPS = 0.003
+	local VIEW_DIST_EPS_MAX = 0.02
+	local ATLAS_REUSE_INC = math.rad(0.6)
+	local ATLAS_REUSE_INC_MAX = math.rad(3)
+	local ATLAS_REUSE_DIST = 0.015
+	local ATLAS_REUSE_DIST_MAX = 0.06
+	local MAX_LEAD = math.rad(2.5)
+	local MAX_BRIDGE = math.rad(4)
+	local FADE_IN = 0.4
+	local S2_MIN_PX = 2.2
+	local S2_MAX_EXPAND = 3
+	local SIZE_LIMIT = 2040
+	local SLOTS = 4
+	local ATLAS_SIZE = Vector2.new(128, 256)
+	local MASK_SIZE = Vector2.new(MASK_W, 256)
+
+	function Renderer.newTurbulence(check: () -> ()): TurbulenceShared
+		local shared: TurbulenceShared = { ready = false, phases = {}, job = nil }
+		shared.job = coroutine.create(function()
+			local p = Turbulence.DefaultParams
+			local raw = table.create(MASK_W * BASE_ROWS, 0)
+			local lnSpan = math.log(26 / 6)
+			for row = 1, BASE_ROWS do
+				Turbulence.fillRaw(raw, MASK_W, BASE_ROWS, lnSpan, p, row, row)
+				check()
+			end
+			local base = Turbulence.finalize(raw, MASK_W, BASE_ROWS, p, check)
+
+			local withFlat = buffer.create(MASK_W * (BASE_ROWS + 1))
+			buffer.copy(withFlat, 0, base, 0, MASK_W * BASE_ROWS)
+			buffer.fill(withFlat, MASK_W * BASE_ROWS, math.floor(FLAT_VALUE * 255 + 0.5), MASK_W)
+			for q = 0, PHASES - 1 do
+				shared.phases[q + 1] = Turbulence.buildPhase(withFlat, MASK_W, BASE_ROWS + 1, q, PHASES, check)
+			end
+			shared.ready = true
+		end)
+		return shared
+	end
+
+	local function numberAttr(model: Model, name: string, default: number, lo: number, hi: number): number
+		local v = model:GetAttribute(name)
+		if type(v) ~= "number" or v ~= v then
+			return default
+		end
+		return clamp(v, lo, hi)
+	end
+
+	local function readSettings(model: Model): HoleSettings
+		return {
+			brightness = numberAttr(model, "Brightness", 1, 0, 20),
+			temperature = numberAttr(model, "Temperature", DiskModel.DefaultShading.innerTemperature, 2500, 12000),
+			doppler = numberAttr(model, "DopplerStrength", 0.7, 0, 1),
+			rotationPeriod = numberAttr(model, "RotationPeriod", 24, 0.5, 600),
+		}
+	end
+
+	local function shadingOf(settings: HoleSettings): DiskShading
+		local d = DiskModel.DefaultShading
+		return {
+			innerTemperature = settings.temperature,
+			temperatureIndex = d.temperatureIndex,
+			emissivityIndex = d.emissivityIndex,
+			innerTaper = d.innerTaper,
+			doppler = settings.doppler,
+			minTemperature = d.minTemperature,
+			maxTemperature = max(d.maxTemperature, settings.temperature * 1.6),
+			fadeStart = d.fadeStart,
+			fadePower = d.fadePower,
+		}
+	end
+
+	local function setPartDefaults(part: BasePart)
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		part.AudioCanCollide = false
+		part.EnableFluidForces = false
+		part.Locked = true
+	end
+
+	local CREATE_BUDGET = 0.003
+	local createUsed = 0
+	local createSegment = 0
+
+	type RotationClock = { tau: number, frame: number }
+	local rotationClocks: { [number]: RotationClock } = {}
+	local frameId = 0
+
+	function Renderer.beginFrame()
+		createUsed = 0
+		frameId += 1
+	end
+
+	local function resumeCreation()
+		createSegment = os.clock()
+	end
+
+	local function breathe()
+		local now = os.clock()
+		createUsed += now - createSegment
+		createSegment = now
+		while createUsed >= CREATE_BUDGET do
+			task.wait()
+			createSegment = os.clock()
+		end
+	end
+
+	type Topology = { us: { number }, vs: { number }, tris: { number } }
+	local layoutCache: DiskModelState? = nil
+	local topologyCache: { [number]: Topology } = {}
+
+	local function layoutDisk(): DiskModelState
+		local disk = layoutCache
+		if disk == nil then
+			disk = DiskModel.new(26, true)
+			layoutCache = disk
+		end
+		return disk :: DiskModelState
+	end
+
+	local function topologyOf(disk: DiskModelState, s: number, half: number): Topology
+		local key = s * 2 + half
+		local t = topologyCache[key]
+		if t == nil then
+			local us, vs, tris = DiskModel.topology(disk, s, half)
+			t = { us = us, vs = vs, tris = tris }
+			topologyCache[key] = t
+		end
+		return t :: Topology
+	end
+
+	local function slotV(slot: number, v: number): number
+		return (slot - 1 + v) / SLOTS
+	end
+
+	local TABLE_CACHE_MAX = 4
+	local tableCache: { [string]: PhysicsTables } = {}
+	local tableCacheKeys: { string } = {}
+
+	local function newDisk(rOut: number): DiskModelState
+		local key = string.format("%.4f", rOut)
+		local source = tableCache[key]
+		local disk = DiskModel.new(rOut, false, source)
+		if source == nil then
+			tableCache[key] = disk.tables
+			table.insert(tableCacheKeys, key)
+			if #tableCacheKeys > TABLE_CACHE_MAX then
+				tableCache[table.remove(tableCacheKeys, 1) :: string] = nil
+			end
+		end
+		return disk
+	end
+
+	local FACE_CHUNK = 2048
+
+	type FaceChunk = { faces: { { number } }, faceUVs: { { number } }, normals: { { number } } }
+	type SheetArrays = {
+		positions: { Vector3 },
+		uvs: { [number]: { Vector2 } },
+		vids: { number }?,
+		uvIds: { number }?,
+		nid: number,
+		realVids: { number },
+		realUVs: { number },
+		chunks: { FaceChunk },
+	}
+	local sheetCache: { [number]: SheetArrays } = {}
+
+	local function sameIds(a: { number }, b: { number }): boolean
+		if #a ~= #b then
+			return false
+		end
+		for i = 1, #a do
+			if a[i] ~= b[i] then
+				return false
+			end
+		end
+		return true
+	end
+
+	local function sheetArrays(disk: DiskModelState, s: number, half: number): SheetArrays
+		local key = s * 2 + half
+		local c = sheetCache[key]
+		if c == nil then
+			local nv = #topologyOf(disk, s, half).us
+			local positions = table.create(nv + 6, Vector3.zero)
+			positions[nv + 1] = Vector3.new(-1, -1, -0.02)
+			positions[nv + 2] = Vector3.new(-0.998, -1, -0.02)
+			positions[nv + 3] = Vector3.new(-1, -0.998, -0.02)
+			positions[nv + 4] = Vector3.new(1, 1, 0.02)
+			positions[nv + 5] = Vector3.new(0.998, 1, 0.02)
+			positions[nv + 6] = Vector3.new(1, 0.998, 0.02)
+			local fresh: SheetArrays = {
+				positions = positions,
+				uvs = {},
+				vids = nil,
+				uvIds = nil,
+				nid = -1,
+				realVids = {},
+				realUVs = {},
+				chunks = {},
+			}
+			sheetCache[key] = fresh
+			return fresh
+		end
+		return c :: SheetArrays
+	end
+
+	local function slotUVs(disk: DiskModelState, c: SheetArrays, s: number, half: number, slot: number): { Vector2 }
+		local uvs = c.uvs[slot]
+		if uvs == nil then
+			local topo = topologyOf(disk, s, half)
+			local us, vs = topo.us, topo.vs
+			local nv = #us
+			local out = table.create(nv + 1) :: { Vector2 }
+			for i = 1, nv do
+				out[i] = Vector2.new(us[i], slotV(slot, vs[i]))
+			end
+			out[nv + 1] = Vector2.new(0.5, slotV(slot, DiskModel.vOfW(disk, 1, 1, half)))
+			c.uvs[slot] = out
+			uvs = out
+		end
+		return uvs :: { Vector2 }
+	end
+
+	local function buildSheetMesh(disk: DiskModelState, s: number, half: number, slot: number): SheetLayer
+		local mesh = AssetService:CreateEditableMesh()
+		if mesh == nil then
+			error("editable memory budget exhausted")
+		end
+		local c = sheetArrays(disk, s, half)
+		local tris = topologyOf(disk, s, half).tris
+		local nv = #c.positions - 6
+		local vids = mesh:BatchAdd(Enum.MeshAttribute.Vertex, c.positions)
+		breathe()
+		local uvIds = mesh:BatchAdd(Enum.MeshAttribute.UV, slotUVs(disk, c, s, half, slot))
+		local nids = mesh:BatchAdd(Enum.MeshAttribute.Normal, { Vector3.zAxis })
+		local nid = nids[1]
+		local corner = { nid, nid, nid }
+		local edge = uvIds[nv + 1]
+		breathe()
+		local cachedV, cachedUV = c.vids, c.uvIds
+		local reuse = cachedV ~= nil and cachedUV ~= nil and c.nid == nid and sameIds(cachedV, vids) and sameIds(cachedUV, uvIds)
+		if not reuse then
+			c.vids, c.uvIds, c.nid = vids, uvIds, nid
+			c.realVids = table.move(vids, 1, nv, 1, table.create(nv, 0))
+			c.realUVs = table.move(uvIds, 1, nv, 1, table.create(nv, 0))
+			table.clear(c.chunks)
+		end
+		local nt = #tris // 3
+		local t, chunk = 0, 0
+		while t < nt do
+			local count = min(FACE_CHUNK, nt - t)
+			chunk += 1
+			local entry = c.chunks[chunk]
+			if entry == nil then
+				local faces = table.create(count) :: { { number } }
+				local faceUVs = table.create(count) :: { { number } }
+				for m = 1, count do
+					local o = (t + m - 1) * 3
+					local a, b, cc = tris[o + 1], tris[o + 2], tris[o + 3]
+					faces[m] = { vids[a], vids[b], vids[cc] }
+					faceUVs[m] = { uvIds[a], uvIds[b], uvIds[cc] }
+				end
+				local built: FaceChunk = { faces = faces, faceUVs = faceUVs, normals = table.create(count, corner) }
+				c.chunks[chunk] = built
+				entry = built
+			end
+			local fc = entry :: FaceChunk
+			local fids = mesh:BatchAdd(Enum.MeshAttribute.Face, fc.faces)
+			mesh:BatchSetFaceAttributes(fids, fc.faceUVs)
+			mesh:BatchSetFaceAttributes(fids, fc.normals)
+			t += count
+			breathe()
+		end
+		local anchors = mesh:BatchAdd(Enum.MeshAttribute.Face, {
+			{ vids[nv + 1], vids[nv + 2], vids[nv + 3] },
+			{ vids[nv + 4], vids[nv + 5], vids[nv + 6] },
+		})
+		mesh:BatchSetFaceAttributes(anchors, { { edge, edge, edge }, { edge, edge, edge } })
+		mesh:BatchSetFaceAttributes(anchors, { corner, corner })
+		mesh:RemoveUnused()
+		return {
+			mesh = mesh,
+			vertexIds = c.realVids,
+			uvIds = c.realUVs,
+			normalId = nid,
+			part = nil,
+			sa = nil,
+			twin = nil,
+			twinSa = nil,
+		}
+	end
+
+	local function buildShadowMesh(): EditableMesh
+		local mesh = AssetService:CreateEditableMesh()
+		if mesh == nil then
+			error("editable memory budget exhausted")
+		end
+		local SEG = 384
+		local positions = table.create(SEG + 7, Vector3.zero)
+		positions[1] = Vector3.zero
+		for k = 0, SEG - 1 do
+			local a = TAU * k / SEG
+			positions[k + 2] = Vector3.new(cos(a), sin(a), 0)
+		end
+		positions[SEG + 2] = Vector3.new(0, 0, -0.02)
+		positions[SEG + 3] = Vector3.new(0.01, 0, -0.02)
+		positions[SEG + 4] = Vector3.new(0, 0.01, -0.02)
+		positions[SEG + 5] = Vector3.new(0, 0, 0.02)
+		positions[SEG + 6] = Vector3.new(0.01, 0, 0.02)
+		positions[SEG + 7] = Vector3.new(0, 0.01, 0.02)
+		local vids = mesh:BatchAdd(Enum.MeshAttribute.Vertex, positions)
+		local faces = table.create(SEG + 2)
+		for k = 0, SEG - 1 do
+			local k2 = (k + 1) % SEG
+			faces[k + 1] = { vids[1], vids[k + 2], vids[k2 + 2] }
+		end
+		faces[SEG + 1] = { vids[SEG + 2], vids[SEG + 3], vids[SEG + 4] }
+		faces[SEG + 2] = { vids[SEG + 5], vids[SEG + 6], vids[SEG + 7] }
+		mesh:BatchAdd(Enum.MeshAttribute.Face, faces)
+		return mesh
+	end
+
+	function Renderer.new(model: Model, folder: Folder, turbulence: TurbulenceShared, warnFn: (string) -> ()): HoleRenderer?
+		local core = model:FindFirstChild("Core")
+		if core == nil or not core:IsA("BasePart") then
+			warnFn(`"{model:GetFullName()}" 모델에 Core 파트(Ball)가 없어서 건너뛰었어요.`)
+			return nil
+		end
+		local guideInst = model:FindFirstChild("DiskGuide")
+		local guide: BasePart? = if guideInst and guideInst:IsA("BasePart") then guideInst else nil
+		local holeFolder = Instance.new("Folder")
+		holeFolder.Name = model.Name
+		holeFolder.Parent = folder
+		local settings = readSettings(model)
+		local self: HoleRenderer = {
+			model = model,
+			core = core :: BasePart,
+			guide = guide,
+			folder = holeFolder,
+			turbulence = turbulence,
+			state = "creating",
+			warn = warnFn,
+			disk = nil,
+			buildingDisk = nil,
+			buildJob = nil,
+			viewJob = nil,
+			viewResult = nil,
+			committed = false,
+			solvedInc = -10,
+			solvedD = -10,
+			solvedKey = "",
+			solvedROut = -1,
+			page = nil,
+			slot = 1,
+			atlasBuffer = buffer.create(128 * 256 * 4),
+			shadowMesh = nil,
+			shadowPart = nil,
+			layers = {},
+			created = false,
+			committedColPhi = {},
+			committedLookup = {},
+			columnBand = -1,
+			layouts = {},
+			rawPool = {},
+			positionScratch = {},
+			uvScratch = {},
+			atlas = nil,
+			atlasInc = -10,
+			atlasD = -10,
+			atlasKey = "",
+			extent = { 1, 1, 1 },
+			s2x = {},
+			s2y = {},
+			s2Width = 0,
+			s2Expand = 1,
+			maskRowSrc = {},
+			maskRowSpeed = {},
+			maskShift = table.create(256, 0),
+			commitStage = 0,
+			bridges = {
+				{ a = 0, b = 0, c = 0, inc = -10 },
+				{ a = 0, b = 0, c = 0, inc = -10 },
+				{ a = 0, b = 0, c = 0, inc = -10 },
+			},
+			bridgeSX = { 1, 1, 1 },
+			bridgeSY = { 1, 1, 1 },
+			bridgeTY = { 0, 0, 0 },
+			rawX = {},
+			rawY = {},
+			rawInc = -10,
+			rawD = -10,
+			tau = 0,
+			tauOffset = 0,
+			clockPeriod = -1,
+			seedPhi = math.random() * TAU,
+			wB = 0,
+			wBWritten = -1,
+			atlasPending = false,
+			maskStale = true,
+			motionPx = 0,
+			phiObs = 0,
+			fadeIn = 0,
+			inView = false,
+			offscreen = false,
+			diskPx = 1000,
+			normalLocal = Vector3.zAxis,
+			viewKnown = false,
+			inclination = math.pi / 2,
+			inclinationRate = 0,
+			latencyGeometry = 0.1,
+			latencyShade = 0.25,
+			jobStarted = 0,
+			clock = 0,
+			position = (core :: BasePart).Position,
+			massStuds = 1,
+			diskRadiusStuds = 1,
+			distance = 1,
+			settings = settings,
+			settingsKey = "",
+			coreLTM = (core :: BasePart).LocalTransparencyModifier,
+			guideLTM = if guide then guide.LocalTransparencyModifier else 0,
+			connections = {},
+		}
+		setmetatable(self :: any, Renderer)
+		if guide then
+			guide.LocalTransparencyModifier = 1
+		end
+		table.insert(self.connections, model.AttributeChanged:Connect(function()
+			self.settings = readSettings(model)
+		end))
+		return self
+	end
+
+	local POOL_MAX = 3
+	local pages: { ImagePage } = {}
+	local maskScratch = buffer.create(MASK_W * 256 * 4)
+
+	local function forEachPart(layers: { { SheetLayer } }, fn: (MeshPart, SurfaceAppearance?) -> ())
+		for _, pair in layers do
+			for _, layer in pair do
+				local part = layer.part
+				if part then
+					fn(part, layer.sa)
+				end
+				local twin = layer.twin
+				if twin then
+					fn(twin, layer.twinSa)
+				end
+			end
+		end
+	end
+
+	local function destroyLayers(layers: { { SheetLayer } })
+		for _, pair in layers do
+			for _, layer in pair do
+				if layer.twinSa then layer.twinSa:Destroy() end
+				if layer.twin then layer.twin:Destroy() end
+				if layer.sa then layer.sa:Destroy() end
+				if layer.part then layer.part:Destroy() end
+				layer.mesh:Destroy()
+			end
+		end
+	end
+
+	local function destroyPooled(p: PooledObjects)
+		destroyLayers(p.layers)
+		p.shadowPart:Destroy()
+		p.shadowMesh:Destroy()
+	end
+
+	local function newPage(): ImagePage
+		local colorImage = AssetService:CreateEditableImage({ Size = Vector2.new(128, 256 * SLOTS) })
+		if colorImage == nil then
+			error("editable memory budget exhausted")
+		end
+		local maskImage = AssetService:CreateEditableImage({ Size = Vector2.new(MASK_W, 256 * SLOTS) })
+		if maskImage == nil then
+			colorImage:Destroy()
+			error("editable memory budget exhausted")
+		end
+		local page: ImagePage = {
+			colorImage = colorImage,
+			maskImage = maskImage,
+			owners = table.create(SLOTS, false),
+			kept = table.create(SLOTS, false),
+			pending = 0,
+			framesSinceMask = 0,
+		}
+		table.insert(pages, page)
+		return page
+	end
+
+	local function slotUsed(page: ImagePage, slot: number): boolean
+		return page.owners[slot] ~= false or page.kept[slot] ~= false
+	end
+
+	local function takeSlot(self: HoleRenderer): (ImagePage, number, PooledObjects?)
+		for _, page in pages do
+			for slot = 1, SLOTS do
+				local kept = page.kept[slot]
+				if kept then
+					page.kept[slot] = false
+					page.owners[slot] = self
+					return page, slot, kept
+				end
+			end
+		end
+		local best: ImagePage? = nil
+		local bestSlot, bestUsed = 0, -1
+		for _, page in pages do
+			local used, free = 0, 0
+			for slot = 1, SLOTS do
+				if slotUsed(page, slot) then
+					used += 1
+				elseif free == 0 then
+					free = slot
+				end
+			end
+			if free > 0 and used > bestUsed then
+				best, bestSlot, bestUsed = page, free, used
+			end
+		end
+		if best then
+			best.owners[bestSlot] = self
+			return best, bestSlot, nil
+		end
+		local page = newPage()
+		page.owners[1] = self
+		return page, 1, nil
+	end
+
+	local function releaseSlot(page: ImagePage, slot: number, keep: PooledObjects?)
+		page.owners[slot] = false
+		page.kept[slot] = if keep then keep else false
+		for k = 1, SLOTS do
+			if slotUsed(page, k) then
+				return
+			end
+		end
+		page.colorImage:Destroy()
+		page.maskImage:Destroy()
+		local i = table.find(pages, page)
+		if i then
+			table.remove(pages, i)
+		end
+	end
+
+	local function keptCount(): number
+		local n = 0
+		for _, page in pages do
+			for slot = 1, SLOTS do
+				if page.kept[slot] then
+					n += 1
+				end
+			end
+		end
+		return n
+	end
+
+	function Renderer.clearPool()
+		for i = #pages, 1, -1 do
+			local page = pages[i]
+			local used = false
+			for slot = 1, SLOTS do
+				local kept = page.kept[slot]
+				if kept then
+					destroyPooled(kept)
+					page.kept[slot] = false
+				end
+				if page.owners[slot] then
+					used = true
+				end
+			end
+			if not used then
+				page.colorImage:Destroy()
+				page.maskImage:Destroy()
+				table.remove(pages, i)
+			end
+		end
+		table.clear(tableCache)
+		table.clear(tableCacheKeys)
+		layoutCache = nil
+		table.clear(topologyCache)
+		table.clear(sheetCache)
+		table.clear(rotationClocks)
+	end
+
+	local function isDestroyed(self: HoleRenderer): boolean
+		return self.state == "destroyed"
+	end
+
+	function Renderer.create(self: HoleRenderer)
+		resumeCreation()
+		local ok, err = pcall(function()
+			local page, slot, kept = takeSlot(self)
+			self.page, self.slot = page, slot
+			self.maskStale = true
+			if kept then
+				self.layers = kept.layers
+				self.shadowMesh, self.shadowPart = kept.shadowMesh, kept.shadowPart
+				self.normalLocal = Vector3.zero
+				kept.shadowPart.Transparency = 1
+				kept.shadowPart.Parent = self.folder
+				forEachPart(self.layers, function(part, sa)
+					part.Transparency = 1
+					if sa then
+						sa.EmissiveStrength = 0
+					end
+					part.Parent = self.folder
+				end)
+				return
+			end
+			local disk = layoutDisk()
+			local colorImage, maskImage = page.colorImage, page.maskImage
+			for s = 1, 3 do
+				self.layers[s] = {}
+				for half = 0, 1 do
+					local layer = buildSheetMesh(disk, s, half, slot)
+					if isDestroyed(self) then
+						layer.mesh:Destroy()
+						return
+					end
+					self.layers[s][half + 1] = layer
+				end
+			end
+			self.shadowMesh = buildShadowMesh()
+
+			local opts = { CollisionFidelity = Enum.CollisionFidelity.Box, RenderFidelity = Enum.RenderFidelity.Precise }
+			local pending = 0
+			local failure: string? = nil
+			local function request(fn: () -> ())
+				pending += 1
+				task.spawn(function()
+					local okRequest, e = pcall(fn)
+					if not okRequest and failure == nil then
+						failure = tostring(e)
+					end
+					pending -= 1
+				end)
+			end
+			request(function()
+				local shadowPart = AssetService:CreateMeshPartAsync(Content.fromObject(self.shadowMesh :: EditableMesh), opts)
+				resumeCreation()
+				if isDestroyed(self) then
+					shadowPart:Destroy()
+					return
+				end
+				setPartDefaults(shadowPart)
+				shadowPart.Name = "Shadow"
+				shadowPart.Material = Enum.Material.Neon
+				shadowPart.Color = Color3.new(0, 0, 0)
+				shadowPart.Transparency = 1
+				shadowPart.Parent = self.folder
+				self.shadowPart = shadowPart
+			end)
+			local function makePart(layer: SheetLayer, name: string): (MeshPart?, SurfaceAppearance?)
+				local part = AssetService:CreateMeshPartAsync(Content.fromObject(layer.mesh), opts)
+				resumeCreation()
+				if isDestroyed(self) then
+					part:Destroy()
+					return nil, nil
+				end
+				setPartDefaults(part)
+				part.Name = name
+				part.DoubleSided = true
+				part.Material = Enum.Material.SmoothPlastic
+				part.Transparency = 1
+				local sa = AssetService:CreateSurfaceAppearanceAsync({
+					ColorMap = Content.fromObject(colorImage),
+					EmissiveMask = Content.fromObject(maskImage),
+				})
+				resumeCreation()
+				if isDestroyed(self) then
+					sa:Destroy()
+					part:Destroy()
+					return nil, nil
+				end
+				sa.AlphaMode = Enum.AlphaMode.Transparency
+				sa.EmissiveTint = Color3.new(1, 1, 1)
+				sa.EmissiveStrength = 0
+				sa.Parent = part
+				part.Parent = self.folder
+				return part, sa
+			end
+			local names = { "DirectImage", "SecondaryImage", "PhotonRing" }
+			for s = 1, 3 do
+				for half = 0, 1 do
+					local layer = self.layers[s][half + 1]
+					local name = names[s] .. (if half == 0 then "A" else "B")
+					request(function()
+						local part, sa = makePart(layer, name)
+						layer.part, layer.sa = part, sa
+					end)
+					if s == 1 and half == 0 then
+						request(function()
+							local twin, twinSa = makePart(layer, name .. "2")
+							layer.twin, layer.twinSa = twin, twinSa
+						end)
+					end
+				end
+			end
+			while pending > 0 do
+				task.wait()
+			end
+			resumeCreation()
+			if isDestroyed(self) then
+				return
+			end
+			if failure then
+				error(failure)
+			end
+			local missing = self.shadowPart == nil
+			for _, pair in self.layers do
+				for _, layer in pair do
+					if layer.part == nil then
+						missing = true
+					end
+				end
+			end
+			if missing or self.layers[1][1].twin == nil then
+				error("a part could not be created")
+			end
+		end)
+		if isDestroyed(self) then
+			return
+		end
+		if not ok then
+			self.state = "failed"
+			local msg = tostring(err)
+			if string.find(msg, "budget", 1, true) then
+				self.warn("에디터블 메모리 한도를 넘어서 블랙홀을 그릴 수 없어요. 다른 EditableImage/EditableMesh 사용량을 줄여 주세요.")
+			else
+				self.warn(
+					"EditableImage/EditableMesh를 만들 수 없어요. 장소를 Roblox에 게시(Publish)한 뒤 Experience Settings"
+						.. "(예전 이름 Game Settings) > Security에서 'Allow Mesh / Image APIs'를 켜 주세요. 게임 소유자 "
+						.. "계정의 13세 이상 ID 인증이 필요할 수 있고, 게시하지 않은 장소는 플레이 테스트에서도 막혀요. 원인: "
+						.. msg
+				)
+			end
+			Renderer.releaseObjects(self)
+			return
+		end
+		self.created = true
+	end
+
+	local function fillSheetUVs(disk: DiskModelState, s: number, half: number, slot: number, colPhi: { number }, out: { Vector2 }, check: () -> ())
+		local K = disk.sheetRows[s]
+		local cols = disk.nPhi + 1
+		local us = table.create(cols, 0)
+		for j = 1, cols do
+			us[j] = colPhi[j] / TAU
+		end
+		for k = 1, K do
+			local v = slotV(slot, DiskModel.vOfW(disk, s, (k - 1) / (K - 1), half))
+			local base = (k - 1) * cols
+			for j = 1, cols do
+				out[base + j] = Vector2.new(us[j], v)
+			end
+			if k % 8 == 0 then
+				check()
+			end
+		end
+	end
+
+	local function percentile25(values: { number }): number
+		local copy = table.clone(values)
+		table.sort(copy)
+		return copy[max(1, floor(#copy * 0.25))]
+	end
+
+	local HALF_PI = math.pi / 2
+
+	local function sameSide(i1: number, i2: number): boolean
+		return (i1 - HALF_PI) * (i2 - HALF_PI) > 0
+	end
+
+	local function defaultBridge(s: number, inc: number): SheetBridge
+		local a = 0
+		if s == 1 and abs(cos(inc)) > 0.34 then
+			a = clamp(-math.tan(inc), -3, 3)
+		end
+		return { a = a, b = 0, c = 0, inc = inc }
+	end
+
+	local function fitSheet(
+		disk: DiskModelState,
+		s: number,
+		ox: { number },
+		oy: { number },
+		nx: { number },
+		ny: { number },
+		d: number,
+		inc: number,
+		check: () -> ()
+	): SheetBridge?
+		local K = disk.sheetRows[s]
+		local cols = disk.nPhi + 1
+		local logRatio = math.log(disk.rOut / disk.rIn)
+		local Syy, Sy, S1, Sdyy, Sdy, Sxx, Sdxx = 0, 0, 0, 0, 0, 0, 0
+		for k = 1, K do
+			local r = disk.rIn * math.exp(logRatio * (k - 1) / (K - 1))
+			local w = (r / Physics.R_ISCO) ^ -1.5
+			local base = (k - 1) * cols
+			for j = 1, cols do
+				local i = base + j
+				local x, y = ox[i], oy[i]
+				local dx, dy = nx[i] - x, ny[i] - y
+				Syy += w * y * y
+				Sy += w * y
+				S1 += w
+				Sdyy += w * dy * y
+				Sdy += w * dy
+				Sxx += w * x * x
+				Sdxx += w * dx * x
+			end
+			check()
+		end
+		local det = Syy * S1 - Sy * Sy
+		if det <= 1e-12 or Sxx <= 1e-12 then
+			return nil
+		end
+		local a = (Sdyy * S1 - Sy * Sdy) / det / d
+		local b = (Syy * Sdy - Sy * Sdyy) / det / d
+		local c = Sdxx / Sxx / d
+		if abs(a) > 10 or abs(b) > 20 or abs(c) > 3 or a ~= a or b ~= b or c ~= c then
+			return nil
+		end
+		return { a = a, b = b, c = c, inc = inc }
+	end
+
+	local function solveBridges(
+		self: HoleRenderer,
+		disk: DiskModelState,
+		rawX: { { number } },
+		rawY: { { number } },
+		inc: number,
+		D: number,
+		columnsMoved: boolean,
+		check: () -> ()
+	): { SheetBridge }
+		local d = inc - self.rawInc
+		local canFit = not columnsMoved
+			and disk == self.disk
+			and #self.rawX == 3
+			and abs(disk.rOut / D - disk.rOut / self.rawD) < 0.0025
+			and abs(d) > math.rad(0.03)
+			and abs(d) < math.rad(6)
+			and sameSide(inc, self.rawInc)
+		local out: { SheetBridge } = {}
+		for s = 1, 3 do
+			local bridge: SheetBridge? = nil
+			if canFit then
+				bridge = fitSheet(disk, s, self.rawX[s], self.rawY[s], rawX[s], rawY[s], d, inc, check)
+			end
+			if bridge == nil then
+				local shown = self.bridges[s]
+				if disk == self.disk and shown.inc > -5 and abs(shown.inc - inc) < math.rad(3) and sameSide(shown.inc, inc) then
+					bridge = { a = shown.a, b = shown.b, c = shown.c, inc = inc }
+				else
+					bridge = defaultBridge(s, inc)
+				end
+			end
+			out[s] = bridge :: SheetBridge
+		end
+		return out
+	end
+
+	local function atlasReusable(self: HoleRenderer, disk: DiskModelState, inc: number, D: number, key: string): boolean
+		local px = max(self.diskPx, 1)
+		return self.atlas ~= nil
+			and disk == self.disk
+			and key == self.atlasKey
+			and abs(inc - self.atlasInc) < clamp(2.5 / px, ATLAS_REUSE_INC, ATLAS_REUSE_INC_MAX)
+			and abs(disk.rOut / D - disk.rOut / self.atlasD) < clamp(3.6 / px, ATLAS_REUSE_DIST, ATLAS_REUSE_DIST_MAX)
+	end
+
+	local function columnBand(cosInc: number): number
+		local A = abs(cosInc)
+		if A >= 0.5 then
+			return 0
+		end
+		return min(math.ceil(-2 * math.log(max(A, 1e-3), 2)), 20)
+	end
+
+	local function bandRange(band: number): (number, number)
+		if band == 0 then
+			return 0.5, 1
+		end
+		return 2 ^ (-band / 2), 2 ^ (-(band - 1) / 2)
+	end
+
+	local function columnLayoutFor(self: HoleRenderer, nPhi: number, inc: number): (ColumnLayout, number)
+		local A = abs(cos(inc))
+		local band = columnBand(A)
+		local current = self.columnBand
+		if current >= 0 and band ~= current then
+
+			local lo, hi = bandRange(current)
+			if A > lo / 1.04 and A < hi * 1.04 then
+				band = current
+			end
+		end
+		local layout = self.layouts[band]
+		if layout == nil then
+			local colPhi, lookup = DiskModel.columnAzimuths(nPhi, (bandRange(band)))
+			layout = { colPhi = colPhi, lookup = lookup }
+			self.layouts[band] = layout
+		end
+		return layout :: ColumnLayout, band
+	end
+
+	local function solveArrays(self: HoleRenderer, disk: DiskModelState): { x: { { number } }, y: { { number } } }
+		local cols = disk.nPhi + 1
+		if #self.rawPool == 0 then
+			for slot = 1, 2 do
+				local xs, ys = {}, {}
+				for s = 1, 3 do
+					xs[s] = table.create(disk.sheetRows[s] * cols, 0)
+					ys[s] = table.create(disk.sheetRows[s] * cols, 0)
+				end
+				self.rawPool[slot] = { x = xs, y = ys }
+			end
+			for s = 1, 2 do
+				self.positionScratch[s] = table.create(disk.sheetRows[s] * cols, Vector3.zero)
+			end
+			for s = 1, 3 do
+				local n = disk.sheetRows[s] * cols
+				self.uvScratch[s] = { table.create(n, Vector2.zero), table.create(n, Vector2.zero) }
+			end
+		end
+		return if self.rawPool[1].x == self.rawX then self.rawPool[2] else self.rawPool[1]
+	end
+
+	local function startViewJob(self: HoleRenderer, disk: DiskModelState, inc: number, D: number, check: () -> ()): thread
+		local settings = self.settings
+		local key = self.settingsKey
+		local layout, band = columnLayoutFor(self, disk.nPhi, inc)
+		local moved = layout.colPhi ~= self.committedColPhi
+		local reuse: DiskAtlas? = if atlasReusable(self, disk, inc, D, key) then self.atlas else nil
+		local arrays = solveArrays(self, disk)
+		local slot = self.slot
+		return coroutine.create(function()
+			DiskModel.solveGeometry(disk, inc, D, check, { layout.colPhi, layout.lookup })
+			local rawX, rawY = arrays.x, arrays.y
+			for s = 1, 3 do
+				local n = #disk.posX[s]
+				table.move(disk.posX[s], 1, n, 1, rawX[s])
+				table.move(disk.posY[s], 1, n, 1, rawY[s])
+			end
+			local bridges = solveBridges(self, disk, rawX, rawY, disk.inc, D, moved, check)
+			local uvs: { { { Vector2 } } }? = nil
+			if moved then
+				for s = 1, 3 do
+					for half = 0, 1 do
+						fillSheetUVs(disk, s, half, slot, layout.colPhi, self.uvScratch[s][half + 1], check)
+					end
+				end
+				uvs = self.uvScratch
+			end
+			local atlas = reuse or DiskModel.shade(disk, shadingOf(settings), EXPOSURE, check)
+			local cols = disk.nPhi + 1
+			local positions = self.positionScratch
+			local extent = table.clone(disk.extent)
+			for s = 1, 2 do
+				local B = extent[s] * 1.02
+				extent[s] = B
+				local px, py = disk.posX[s], disk.posY[s]
+				local n = disk.sheetRows[s] * cols
+				local arr = positions[s]
+				for i = 1, n do
+					arr[i] = Vector3.new(px[i] / B, py[i] / B, 0)
+					if i % 2048 == 0 then
+						check()
+					end
+				end
+			end
+			self.viewResult = {
+				disk = disk,
+				inc = disk.inc,
+				D = D,
+				settingsKey = key,
+				atlas = atlas,
+				atlasIsNew = reuse == nil,
+				positions = positions,
+				colPhi = layout.colPhi,
+				colLookup = layout.lookup,
+				band = band,
+				uvs = uvs,
+				extent = extent,
+				s2x = rawX[3],
+				s2y = rawY[3],
+				rawX = rawX,
+				rawY = rawY,
+				bridges = bridges,
+			}
+		end)
+	end
+
+	function Renderer.jobStep(self: HoleRenderer, resume: (thread) -> boolean, check: () -> ())
+		if self.state == "destroyed" or self.state == "failed" or not self.viewKnown then
+			return
+		end
+		if self.buildJob then
+			if resume(self.buildJob) then
+				self.buildJob = nil
+			else
+				return
+			end
+		end
+		if self.viewJob then
+			if resume(self.viewJob) then
+				self.viewJob = nil
+			end
+			return
+		end
+
+		local wantROut = clamp(self.diskRadiusStuds / self.massStuds, 9, 40)
+		wantROut = math.exp(floor(math.log(wantROut) / 0.005 + 0.5) * 0.005)
+		if self.buildingDisk == nil then
+			local current = self.disk
+			if current == nil or abs(wantROut / current.rOut - 1) > 0.02 then
+				local disk = newDisk(wantROut)
+				self.buildingDisk = disk
+				self.buildJob = coroutine.create(function()
+					DiskModel.build(disk, check)
+				end)
+				return
+			end
+		end
+		local disk = self.buildingDisk or self.disk
+		if disk == nil or not disk.tables:isBuilt() or self.viewResult ~= nil then
+			return
+		end
+
+		local D = max(self.distance / self.massStuds, disk.rOut * 1.15)
+		local inc = self.inclination
+		local key = self.settingsKey
+		local px = max(self.diskPx, 1)
+		if disk ~= self.disk
+			or abs(inc - self.solvedInc) > clamp(0.5 / px, VIEW_INC_EPS, VIEW_INC_EPS_MAX)
+			or abs(disk.rOut / D - disk.rOut / self.solvedD) > clamp(0.75 / px, VIEW_DIST_EPS, VIEW_DIST_EPS_MAX)
+			or key ~= self.solvedKey
+		then
+
+			local function predict(latency: number): number
+				local target = clamp(inc + clamp(self.inclinationRate * latency, -MAX_LEAD, MAX_LEAD), 0, math.pi)
+				if not sameSide(inc, target) then
+					target = HALF_PI + (if inc < HALF_PI then -1 else 1) * math.rad(0.05)
+				end
+				return target
+			end
+			local target = predict(self.latencyGeometry)
+			if not atlasReusable(self, disk, target, D, key) then
+				target = predict(self.latencyShade)
+			end
+			local job = startViewJob(self, disk, target, D, check)
+			self.jobStarted = self.clock
+			self.viewJob = job
+			if resume(job) then
+				self.viewJob = nil
+			end
+		end
+	end
+
+	function Renderer.isTurning(self: HoleRenderer): boolean
+		return self.state == "ready" and abs(self.inclinationRate) > math.rad(1.5)
+	end
+
+	function Renderer.isLoading(self: HoleRenderer): boolean
+		return self.state == "creating" and (self.buildJob ~= nil or self.viewJob ~= nil or not self.committed)
+	end
+
+	local function smoothstep(x: number): number
+		if x <= 0 then return 0 end
+		if x >= 1 then return 1 end
+		return x * x * (3 - 2 * x)
+	end
+
+	local function uploadPhotonRing(self: HoleRenderer, expand: number)
+		local disk = self.disk
+		if disk == nil then
+			return
+		end
+		local K = disk.sheetRows[3]
+		local cols = disk.nPhi + 1
+		local xs, ys = self.s2x, self.s2y
+		local n = K * cols
+		local ex = table.create(n, 0)
+		local ey = table.create(n, 0)
+		local extent = 0
+		for j = 1, cols do
+			local r1 = sqrt(xs[j] ^ 2 + ys[j] ^ 2)
+			local rK = sqrt(xs[(K - 1) * cols + j] ^ 2 + ys[(K - 1) * cols + j] ^ 2)
+			local mid = 0.5 * (r1 + rK)
+			for k = 1, K do
+				local i = (k - 1) * cols + j
+				local x, y = xs[i], ys[i]
+				local r = sqrt(x * x + y * y)
+				local f = if r > 1e-9 then (mid + (r - mid) * expand) / r else 1
+				x, y = x * f, y * f
+				ex[i], ey[i] = x, y
+				extent = max(extent, abs(x), abs(y))
+			end
+		end
+		local B = extent * 1.02
+		local arr = table.create(n, Vector3.zero)
+		for i = 1, n do
+			arr[i] = Vector3.new(ex[i] / B, ey[i] / B, 0)
+		end
+		for half = 1, 2 do
+			local layer = self.layers[3][half]
+			layer.mesh:BatchSetValues(layer.vertexIds, arr)
+		end
+		self.extent[3] = B
+		self.s2Expand = expand
+	end
+
+	local function uploadUVs(self: HoleRenderer, result: ViewResult, s: number)
+		local uvs = result.uvs
+		if uvs then
+			for half = 1, 2 do
+				local layer = self.layers[s][half]
+				layer.mesh:BatchSetValues(layer.uvIds, uvs[s][half])
+			end
+		end
+	end
+
+	local function uploadSheet(self: HoleRenderer, result: ViewResult, s: number)
+		for half = 1, 2 do
+			local layer = self.layers[s][half]
+			layer.mesh:BatchSetValues(layer.vertexIds, result.positions[s])
+		end
+		uploadUVs(self, result, s)
+		self.extent[s] = result.extent[s]
+	end
+
+	local function commit(self: HoleRenderer, result: ViewResult)
+		local newDisk = result.disk ~= self.disk
+		self.disk = result.disk
+		if result.disk == self.buildingDisk then
+			self.buildingDisk = nil
+		end
+		uploadSheet(self, result, 2)
+		self.s2x, self.s2y = result.s2x, result.s2y
+
+		local disk = result.disk
+		local K, cols = disk.sheetRows[3], disk.nPhi + 1
+		local widths = table.create(cols, 0)
+		for j = 1, cols do
+			local r1 = sqrt(result.s2x[j] ^ 2 + result.s2y[j] ^ 2)
+			local i = (K - 1) * cols + j
+			local rK = sqrt(result.s2x[i] ^ 2 + result.s2y[i] ^ 2)
+			widths[j] = max(abs(rK - r1), 1e-6)
+		end
+		self.s2Width = percentile25(widths)
+		uploadPhotonRing(self, self.s2Expand)
+		uploadUVs(self, result, 3)
+		self.committedColPhi = result.colPhi
+		self.committedLookup = result.colLookup
+		self.columnBand = result.band
+		local latency = min(self.clock - self.jobStarted, 1)
+		if result.atlasIsNew then
+			self.latencyShade = self.latencyShade * 0.7 + latency * 0.3
+		else
+			self.latencyGeometry = self.latencyGeometry * 0.7 + latency * 0.3
+		end
+		self.bridges[2], self.bridges[3] = result.bridges[2], result.bridges[3]
+		self.rawX, self.rawY = result.rawX, result.rawY
+		self.rawInc, self.rawD = result.inc, result.D
+		if result.atlasIsNew then
+			self.atlas = result.atlas
+			self.atlasInc, self.atlasD, self.atlasKey = result.inc, result.D, result.settingsKey
+			self.atlasPending = true
+		end
+		if newDisk or #self.maskRowSrc == 0 then
+			self.maskRowSrc, self.maskRowSpeed = DiskModel.maskRowInfo(disk, BASE_ROWS)
+			local ringStart = disk.texOffset[3]
+			for row = 0, 255 do
+				if row % 128 >= ringStart then
+					self.maskRowSrc[row + 1] = FLAT_ROW
+				end
+			end
+		end
+		self.solvedInc = result.inc
+		self.solvedD = result.D
+		self.solvedKey = result.settingsKey
+		self.solvedROut = disk.rOut
+		self.committed = true
+	end
+
+	local function layerTiming(tau: number): (number, number, number, number)
+		local x = tau / CROSSFADE
+		local p = x % 2
+		local tri = 1 - abs(p - 1)
+		local wB = smoothstep(tri)
+		local tB = 2 * CROSSFADE * floor(tau / (2 * CROSSFADE))
+		local tA = 2 * CROSSFADE * floor((tau + CROSSFADE) / (2 * CROSSFADE)) - CROSSFADE
+		local dipA = 1 - smoothstep(abs(p - 1) * CROSSFADE / RESET_DIP)
+		return wB, tA, tB, dipA
+	end
+
+	function Renderer.renderStep(self: HoleRenderer, input: FrameInput)
+		if self.state == "destroyed" then
+			return
+		end
+		local core = self.core
+		local coreCF = core.CFrame
+		local corePos = coreCF.Position
+		local n = coreCF.UpVector
+		local ax = coreCF.RightVector
+		local bx = n:Cross(ax)
+		local shadowRadius = min(core.Size.X, core.Size.Y, core.Size.Z) * 0.5
+		local M = max(shadowRadius / BC, 1e-3)
+		local guide = self.guide
+		local diskR = if guide and guide.Parent then max(guide.Size.Y, guide.Size.Z) * 0.5 else shadowRadius * 5
+		local camCF = input.camera.CFrame
+		local camPos = camCF.Position
+		local rel = camPos - corePos
+		local d = rel.Magnitude
+		self.position = corePos
+		self.massStuds = M
+		self.diskRadiusStuds = max(diskR, shadowRadius * 1.8)
+		self.distance = d
+		self.diskPx = input.pixelsPerRadianY * self.diskRadiusStuds / max(d, 1e-3)
+		self.motionPx = 0
+		self.clock += input.dt
+		if d > 1e-3 then
+			local inc = acos(clamp((rel / d):Dot(n), -1, 1))
+			if self.viewKnown and input.dt > 0 then
+				local rate = (inc - self.inclination) / input.dt
+				self.inclinationRate = self.inclinationRate * 0.8 + rate * 0.2
+			end
+			self.inclination = inc
+			self.viewKnown = true
+		end
+		local s = self.settings
+		self.settingsKey = string.format("%.0f|%.3f", s.temperature, s.doppler)
+
+		if self.state == "failed" then
+			return
+		end
+
+		local result = self.viewResult
+		if result and self.created then
+			if self.commitStage == 0 then
+				uploadSheet(self, result, 1)
+				self.bridges[1] = result.bridges[1]
+				self.commitStage = 1
+			else
+				self.viewResult = nil
+				self.commitStage = 0
+				commit(self, result)
+			end
+		end
+		if not (self.created and self.committed and self.turbulence.ready) then
+			return
+		end
+		if self.state == "creating" then
+			self.state = "ready"
+			self.fadeIn = 0
+			if self.shadowPart then
+				self.shadowPart.Transparency = 0
+			end
+
+			self.core.LocalTransparencyModifier = 1
+		end
+		if d < 1e-3 then
+			return
+		end
+		local disk = self.disk :: DiskModelState
+		local O = rel / d
+		local cosI = clamp(O:Dot(n), -1, 1)
+		local sinI = sqrt(max(0, 1 - cosI * cosI))
+		local e1 = O - n * cosI
+		local e1m = e1.Magnitude
+		if e1m < 1e-6 then
+			e1 = ax
+		else
+			e1 = e1 / e1m
+		end
+		local phiObs = atan2(e1:Dot(bx), e1:Dot(ax))
+		local xh = n:Cross(e1)
+		local yh = n * sinI - e1 * cosI
+		local DM = d / M
+
+		local look = camCF.LookVector
+		local toHole = -O
+		local angular = math.asin(min(1, self.diskRadiusStuds * 1.6 / d))
+		self.inView = acos(clamp(look:Dot(toHole), -1, 1)) < input.halfDiagFov + angular
+		self.fadeIn = min(1, self.fadeIn + input.dt / FADE_IN)
+		local near = smoothstep((DM / disk.rOut - 1.15) / 0.2)
+		local F = smoothstep(self.fadeIn) * near
+
+		local period = s.rotationPeriod
+		local rotation = rotationClocks[period]
+		if rotation == nil then
+			rotation = { tau = 0, frame = -1 }
+			rotationClocks[period] = rotation
+		end
+		local rc = rotation :: RotationClock
+		if rc.frame ~= frameId then
+			rc.frame = frameId
+			rc.tau += input.dt / period
+		end
+		if period ~= self.clockPeriod then
+
+			self.tauOffset = if self.clockPeriod < 0 then 0 else self.tau - rc.tau
+			self.clockPeriod = period
+		end
+		self.tau = rc.tau + self.tauOffset
+		local wB, tA, tB, dipA = layerTiming(self.tau)
+		self.wB = min(wB, LAYER_A_OPACITY)
+
+		if not self.inView then
+			if not self.offscreen then
+				self.offscreen = true
+				if self.shadowPart then
+					self.shadowPart.Transparency = 1
+				end
+				forEachPart(self.layers, function(part)
+					part.Transparency = 1
+				end)
+			end
+			return
+		end
+		if self.offscreen then
+			self.offscreen = false
+			if self.shadowPart then
+				self.shadowPart.Transparency = 0
+			end
+		end
+
+		local pxPerM = input.pixelsPerRadianY * M / d
+		local dPhi = (phiObs - self.phiObs + math.pi) % TAU - math.pi
+		self.phiObs = phiObs
+		self.motionPx = abs(dPhi - TAU * input.dt / s.rotationPeriod) * Physics.R_ISCO * pxPerM
+
+		local incNow = acos(cosI)
+		local bsx, bsy, bty = self.bridgeSX, self.bridgeSY, self.bridgeTY
+		local extMax = 0
+		for sheet = 1, 3 do
+			local br = self.bridges[sheet]
+			local sx, sy, ty = 1, 1, 0
+			if br.inc > -5 then
+				local target = if sameSide(br.inc, incNow) then incNow else HALF_PI
+				local dd = clamp(target - br.inc, -MAX_BRIDGE, MAX_BRIDGE)
+				sx = clamp(1 + br.c * dd, 0.8, 1.25)
+				sy = clamp(1 + br.a * dd, 0.6, 1.6)
+				ty = clamp(br.b * dd, -2, 2)
+			end
+			bsx[sheet], bsy[sheet], bty[sheet] = sx, sy, ty
+			extMax = max(extMax, self.extent[sheet] * max(sx, sy) + abs(ty))
+		end
+
+		local lambda = min(1, SIZE_LIMIT / (2 * extMax * M))
+		local eBase = d * (1 - lambda)
+		local delta = max(0.05, d * 2e-4)
+
+		local function place(part: BasePart?, order: number, halfExtent: number, zScale: number, sx: number, sy: number, ty: number)
+			if part == nil then
+				return
+			end
+			local e = eBase + order * delta
+			local sc = M * (d - e) / d
+			part.CFrame = CFrame.fromMatrix(corePos + O * e + yh * (ty * sc), xh, yh)
+			local w = 2 * halfExtent * sc
+			local width, height = w * sx, w * sy
+
+			local old = part.Size
+			if abs(width - old.X) > old.X * 1e-5 or abs(height - old.Y) > old.Y * 1e-5 then
+				part.Size = Vector3.new(width, height, w * zScale)
+			end
+		end
+
+		local Ds = max(DM, 3.2)
+		local sinC = BC * sqrt(1 - 2 / Ds) / Ds
+		local rhoC = Ds * sinC / sqrt(max(1 - sinC * sinC, 1e-6))
+		place(self.shadowPart, 0, rhoC, 0.02, 1, 1, 0)
+
+		local wantExpand = clamp(S2_MIN_PX / max(self.s2Width * pxPerM, 1e-6), 1, S2_MAX_EXPAND)
+		if abs(wantExpand / self.s2Expand - 1) > 0.15 then
+			uploadPhotonRing(self, wantExpand)
+		end
+		local brightness = (self.atlas :: DiskAtlas).peak * s.brightness
+		local transB = 1 - self.wB * F
+		local transA = 1 - LAYER_A_OPACITY * F * (1 - dipA)
+		if transA > 0.999 then transA = 1 end
+		if transB > 0.999 then transB = 1 end
+		for sheet = 1, 3 do
+			local order = (3 - sheet) * 2 + 1
+			local strength = if sheet == 3 then brightness / self.s2Expand else brightness
+			local sx, sy, ty = bsx[sheet], bsy[sheet], bty[sheet]
+			for half = 1, 2 do
+				local layer = self.layers[sheet][half]
+				local trans = if half == 1 then transA else transB
+				place(layer.part, order + half - 1, self.extent[sheet], 0.02, sx, sy, ty)
+				local part = layer.part
+				if part then
+					part.Transparency = trans
+				end
+				local sa = layer.sa
+				if sa then
+					sa.EmissiveStrength = strength
+				end
+				local twin = layer.twin
+				if twin then
+					place(twin, order + 0.5, self.extent[sheet], 0.02, sx, sy, ty)
+					twin.Transparency = trans
+					local twinSa = layer.twinSa
+					if twinSa then
+						twinSa.EmissiveStrength = strength
+					end
+				end
+			end
+		end
+
+		local L = input.lightDir
+		local N = O - L * O:Dot(L)
+		if N.Magnitude < 1e-3 then
+			N = xh
+		end
+		N = N.Unit
+		local nLocal = Vector3.new(N:Dot(xh), N:Dot(yh), N:Dot(O))
+
+		if nLocal:Dot(self.normalLocal) < (if self.diskPx > 120 then 0.9999 else 0.999) then
+			self.normalLocal = nLocal
+			for sheet = 1, 3 do
+				for half = 1, 2 do
+					local layer = self.layers[sheet][half]
+					layer.mesh:SetNormal(layer.normalId, nLocal)
+				end
+			end
+		end
+
+		local spdRef = (Physics.R_ISCO / R_REF) ^ 1.5
+		local W = MASK_W
+		local toTex = W / TAU
+		local shift = self.maskShift
+		local speed = self.maskRowSpeed
+		for row = 1, 256 do
+			local half = if row <= 128 then 0 else 1
+			local tL = if half == 0 then tA else tB
+			local spd = speed[row]
+			shift[row] = (phiObs + self.seedPhi - TAU * spd * (self.tau - tL) - TAU * spdRef * tL) * toTex
+		end
+	end
+
+	local ALPHA_TOLERANCE = 0.03
+	local MIN_MOTION = 0.1
+	local MASK_STALE = 1e4
+
+	local function alphaTolerance(self: HoleRenderer): number
+		return ALPHA_TOLERANCE * clamp(200 / max(self.diskPx, 1), 1, 4)
+	end
+
+	local function alphaStale(self: HoleRenderer): boolean
+		return abs(self.wB - self.wBWritten) > alphaTolerance(self)
+	end
+
+	local function writeColor(page: ImagePage)
+		for slot = 1, SLOTS do
+			local owner = page.owners[slot]
+			if owner and owner.state == "ready" then
+				local atlas = owner.atlas
+				if atlas then
+					if owner.atlasPending then
+						DiskModel.writeAtlas(atlas, owner.atlasBuffer, owner.wB, LAYER_A_OPACITY)
+					elseif abs(owner.wB - owner.wBWritten) > alphaTolerance(owner) * 0.5 then
+						DiskModel.writeAtlasAlphaA(atlas, owner.atlasBuffer, owner.wB, LAYER_A_OPACITY)
+					else
+						continue
+					end
+					page.colorImage:WritePixelsBuffer(Vector2.new(0, (slot - 1) * 256), ATLAS_SIZE, owner.atlasBuffer)
+					owner.atlasPending = false
+					owner.wBWritten = owner.wB
+				end
+			end
+		end
+	end
+
+	local function writeMask(page: ImagePage)
+		for slot = 1, SLOTS do
+			local owner = page.owners[slot]
+			if owner and owner.state == "ready" then
+				if owner.inView then
+					Turbulence.compose(maskScratch, owner.turbulence.phases, MASK_W, 256, owner.maskRowSrc, owner.maskShift)
+					page.maskImage:WritePixelsBuffer(Vector2.new(0, (slot - 1) * 256), MASK_SIZE, maskScratch)
+					owner.maskStale = false
+				else
+					owner.maskStale = true
+				end
+			end
+		end
+		page.pending = 0
+		page.framesSinceMask = 0
+	end
+
+	function Renderer.writeImages()
+		local best: ImagePage? = nil
+		local bestIsMask = false
+		local bestScore = 0
+		for _, page in pages do
+			page.framesSinceMask += 1
+			local motion, stale, atlasNew, alphaOld = 0, false, false, false
+			for slot = 1, SLOTS do
+				local owner = page.owners[slot]
+				if owner and owner.state == "ready" then
+					if owner.atlasPending then
+						atlasNew = true
+					end
+					if owner.inView then
+						motion = max(motion, owner.motionPx)
+						stale = stale or owner.maskStale
+						alphaOld = alphaOld or alphaStale(owner)
+					end
+				end
+			end
+			page.pending += motion
+			local maskScore = if stale then MASK_STALE elseif page.pending >= MIN_MOTION then page.pending else 0
+
+			local colorScore = if atlasNew
+				then 1e6
+				elseif alphaOld and (page.framesSinceMask <= 1 or maskScore == 0) then 1e5
+				else 0
+			if colorScore > bestScore then
+				best, bestIsMask, bestScore = page, false, colorScore
+			end
+			if maskScore > bestScore then
+				best, bestIsMask, bestScore = page, true, maskScore
+			end
+		end
+		if best then
+			if bestIsMask then
+				writeMask(best)
+			else
+				writeColor(best)
+			end
+		end
+	end
+
+	function Renderer.releaseObjects(self: HoleRenderer)
+		destroyLayers(self.layers)
+		table.clear(self.layers)
+		if self.shadowPart then
+			self.shadowPart:Destroy()
+			self.shadowPart = nil
+		end
+		if self.shadowMesh then
+			self.shadowMesh:Destroy()
+			self.shadowMesh = nil
+		end
+		local page = self.page
+		if page then
+			self.page = nil
+			releaseSlot(page, self.slot, nil)
+		end
+		self.created = false
+	end
+
+	function Renderer.destroy(self: HoleRenderer)
+		if self.state == "destroyed" then
+			return
+		end
+		self.state = "destroyed"
+		for _, c in self.connections do
+			c:Disconnect()
+		end
+		table.clear(self.connections)
+		self.buildJob = nil
+		self.viewJob = nil
+		self.viewResult = nil
+		self.commitStage = 0
+		local page, shadowMesh, shadowPart = self.page, self.shadowMesh, self.shadowPart
+		if self.created and page and shadowMesh and shadowPart and keptCount() < POOL_MAX then
+
+			shadowPart.Transparency = 1
+			shadowPart.Parent = nil
+			forEachPart(self.layers, function(part, sa)
+				part.Transparency = 1
+				if sa then
+					sa.EmissiveStrength = 0
+				end
+				part.Parent = nil
+			end)
+			self.page = nil
+			releaseSlot(page, self.slot, { layers = self.layers, shadowMesh = shadowMesh, shadowPart = shadowPart })
+			self.layers = {}
+			self.shadowMesh, self.shadowPart = nil, nil
+			self.created = false
+		else
+			Renderer.releaseObjects(self)
+		end
+		self.folder:Destroy()
+
+		if self.core.Parent then
+			self.core.LocalTransparencyModifier = self.coreLTM
+		end
+		local guide = self.guide
+		if guide and guide.Parent then
+			guide.LocalTransparencyModifier = self.guideLTM
+		end
+	end
+
+	return Renderer
+end)()
+
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local targetAssetId = "rbxassetid://111278758469077"
-local loadedModel = nil
+local UserInputService = game:GetService("UserInputService")
+local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
 
-pcall(function()
-    loadedModel = game:GetObjects(targetAssetId)[1]
-end)
+local FOLDER_NAME = "BlackHoleRender"
+local RENDER_STEP_NAME = "BlackHoleRender"
+local REGISTRY_KEY = "__BlackHoleClientRegistry"
+local LENS_GRID_N = 1024
 
-local function scaleNumberSequence(ns, multiplier)
-    if not ns then return end
-    local keypoints = {}
-    for _, kp in ipairs(ns.Keypoints) do
-        table.insert(keypoints, NumberSequenceKeypoint.new(kp.Time, kp.Value * multiplier, kp.Envelope * multiplier))
-    end
-    return NumberSequence.new(keypoints)
+local player = Players.LocalPlayer
+
+local warned: { [string]: boolean } = {}
+local function warnOnce(message: string)
+	if not warned[message] then
+		warned[message] = true
+		warn("[BlackHole] " .. message)
+	end
 end
 
-local function scaleNumberRange(nr, multiplier)
-    if not nr then return end
-    return NumberRange.new(nr.Min * multiplier, nr.Max * multiplier)
+local deadline = 0
+local function check()
+	if os.clock() > deadline then
+		coroutine.yield()
+	end
 end
 
-local function watchForDrone(holeObj)
-    for _, c in pairs(holeObj:GetDescendants()) do
-        if c.Name == "Drone" then
-            task.defer(function()
-                if c and c.Parent then
-                    c:Destroy()
-                end
-            end)
-        end
-    end
-    holeObj.DescendantAdded:Connect(function(c)
-        if c.Name == "Drone" then
-            task.defer(function()
-                if c and c.Parent then
-                    c:Destroy()
-                end
-            end)
-        end
-    end)
+local function resume(job: thread): boolean
+	local ok, err = coroutine.resume(job)
+	if not ok then
+		warnOnce("내부 계산 오류: " .. debug.traceback(job, tostring(err)))
+		return true
+	end
+	return coroutine.status(job) == "dead"
 end
 
-local function applyChanges(child)
-    if child.Name == "Drone" then
-        task.defer(function()
-            if child and child.Parent then
-                child:Destroy()
-            end
-        end)
-        return
-    end
+type LensPending = {
+	owner: HoleRenderer,
+	job: thread,
+	result: { grid: LensGrid? },
+}
 
-    if child.Name == "BillboardGui" and child:IsA("BillboardGui") then
-        local function hideGui()
-            child.Enabled = false
-            for _, element in pairs(child:GetDescendants()) do
-                pcall(function() element.BackgroundTransparency = 1 end)
-                pcall(function() element.TextTransparency = 1 end)
-                pcall(function() element.ImageTransparency = 1 end)
-            end
-        end
-        hideGui()
-        child.Changed:Connect(hideGui)
-        child.DescendantAdded:Connect(hideGui)
-    elseif child.Name == "Hole" and child:IsA("BasePart") then
-        task.wait(0.1)
+type ActiveState = {
+	folder: Folder,
+	renderers: { [Model]: HoleRenderer },
+	order: { HoleRenderer },
+	pending: { [Model]: boolean },
+	turbulence: TurbulenceShared,
+	sky: SkyState?,
+	skyTried: boolean,
+	lensOwner: HoleRenderer?,
+	lensGrid: LensGrid?,
+	lensPending: LensPending?,
+	roundRobin: number,
+	connections: { RBXScriptConnection },
+}
 
-        child.Transparency = 1
-        child:GetPropertyChangedSignal("Transparency"):Connect(function()
-            if child.Transparency ~= 1 then
-                child.Transparency = 1
-            end
-        end)
+local active: ActiveState? = nil
+local persistent: { RBXScriptConnection } = {}
 
-        if loadedModel and not child:GetAttribute("HasCustomHole") then
-            child:SetAttribute("HasCustomHole", true)
-            
-            local clone = loadedModel:Clone()
-            clone.Name = "CustomHoleModel"
-            clone.Parent = workspace 
-
-            local rotationOffset = CFrame.Angles(math.rad(90), 0, 0)
-            local originalProps = {}
-
-            local function saveProps(obj)
-                if obj:IsA("BasePart") then
-                    originalProps[obj] = {Size = obj.Size}
-                elseif obj:IsA("SpecialMesh") or obj:IsA("BlockMesh") or obj:IsA("CylinderMesh") then
-                    originalProps[obj] = {Scale = obj.Scale}
-                elseif obj:IsA("Attachment") then
-                    originalProps[obj] = {Position = obj.Position}
-                elseif obj:IsA("ParticleEmitter") then
-                    originalProps[obj] = {Size = obj.Size, Speed = obj.Speed}
-                elseif obj:IsA("Beam") then
-                    originalProps[obj] = {
-                        Width0 = obj.Width0, 
-                        Width1 = obj.Width1, 
-                        CurveSize0 = obj.CurveSize0, 
-                        CurveSize1 = obj.CurveSize1
-                    }
-                elseif obj:IsA("Trail") then
-                    originalProps[obj] = {WidthScale = obj.WidthScale}
-                elseif obj:IsA("PointLight") or obj:IsA("SurfaceLight") or obj:IsA("SpotLight") then
-                    originalProps[obj] = {Range = obj.Range}
-                end
-            end
-
-            if clone:IsA("Model") then
-                local cframe = clone:GetBoundingBox()
-
-                for _, part in pairs(clone:GetDescendants()) do
-                    if part:IsA("BasePart") then
-                        part.Anchored = false
-                        part.CanCollide = false
-
-                        local offset = cframe:ToObjectSpace(part.CFrame)
-                        part.CFrame = (child.CFrame * rotationOffset) * offset
-
-                        local weld = Instance.new("WeldConstraint")
-                        weld.Part0 = part
-                        weld.Part1 = child
-                        weld.Parent = part
-
-                        for _, att in pairs(part:GetChildren()) do
-                            if att:IsA("Attachment") then
-                                att.CFrame = rotationOffset * att.CFrame
-                            end
-                        end
-                    end
-
-                    if part:IsA("Script") then
-                        part.Disabled = true
-                        local newScript = Instance.new("Script")
-                        newScript.Source = [[
-local part = script.Parent
-local partspeed = 0.015
-
-while task.wait() do
-    part.CFrame = part.CFrame * CFrame.Angles(0, partspeed, 0)
-end
-]]
-                        newScript.Parent = part.Parent
-                    end
-                end
-
-                for _, obj in pairs(clone:GetDescendants()) do
-                    if obj:IsA("Script") and not obj.Disabled then
-                        obj.Disabled = true
-                        local newScript = Instance.new("Script")
-                        newScript.Source = [[
-local part = script.Parent
-local partspeed = 0.015
-
-while task.wait() do
-    part.CFrame = part.CFrame * CFrame.Angles(0, partspeed, 0)
-end
-]]
-                        newScript.Parent = obj.Parent
-                    end
-                end
-
-            elseif clone:IsA("BasePart") then
-                clone.Anchored = false
-                clone.CanCollide = false
-                clone.CFrame = child.CFrame * rotationOffset
-
-                for _, att in pairs(clone:GetChildren()) do
-                    if att:IsA("Attachment") then
-                        att.CFrame = rotationOffset * att.CFrame
-                    end
-                end
-
-                local weld = Instance.new("WeldConstraint")
-                weld.Part0 = clone
-                weld.Part1 = child
-                weld.Parent = clone
-            end
-            
-            local soundPart = clone:IsA("BasePart") and clone or clone:FindFirstChildWhichIsA("BasePart", true)
-            local bhSound
-            if soundPart then
-                bhSound = Instance.new("Sound")
-                bhSound.SoundId = "rbxassetid://71291438346620"
-                bhSound.PlaybackSpeed = 0.5
-                bhSound.Volume = 1.8
-                bhSound.Looped = true
-                bhSound.RollOffMaxDistance = 130
-                bhSound.RollOffMinDistance = 15
-                bhSound.Parent = soundPart
-                bhSound:Play()
-            end
-
-            saveProps(clone)
-            for _, obj in pairs(clone:GetDescendants()) do
-                saveProps(obj)
-            end
-            
-            local isDestroying = false
-            local shrinkAlpha = 1
-            local shrinkSpeed = 1
-
-            local function onHoleDestroyed()
-                if isDestroying then return end
-                isDestroying = true
-                for _, obj in pairs(clone:GetDescendants()) do
-                    if obj:IsA("BasePart") then obj.Anchored = true end
-                end
-                if clone:IsA("BasePart") then clone.Anchored = true end
-            end
-
-            child.AncestryChanged:Connect(function(_, newParent)
-                if not newParent then
-                    onHoleDestroyed()
-                end
-            end)
-
-            local connection
-            connection = RunService.Heartbeat:Connect(function(dt)
-                if not clone or not clone.Parent then
-                    connection:Disconnect()
-                    return
-                end
-
-                if isDestroying then
-                    shrinkAlpha = shrinkAlpha - (dt * shrinkSpeed)
-                    if shrinkAlpha <= 0 then
-                        shrinkAlpha = 0
-                        connection:Disconnect()
-                        clone:Destroy()
-                        return
-                    end
-                    if bhSound then
-                        bhSound.Volume = 2 * shrinkAlpha
-                    end
-                end
-
-                local basePartScale = 0.5 * shrinkAlpha
-                local effectScale = shrinkAlpha 
-
-                for obj, props in pairs(originalProps) do
-                    if obj:IsA("BasePart") then
-                        obj.Size = props.Size * basePartScale
-                    elseif obj:IsA("SpecialMesh") or obj:IsA("BlockMesh") or obj:IsA("CylinderMesh") then
-                        obj.Scale = props.Scale * basePartScale
-                    elseif obj:IsA("Attachment") then
-                        obj.Position = props.Position * basePartScale
-                    elseif obj:IsA("ParticleEmitter") then
-                        obj.Size = scaleNumberSequence(props.Size, effectScale)
-                        if props.Speed then
-                            obj.Speed = scaleNumberRange(props.Speed, effectScale)
-                        end
-                    elseif obj:IsA("Beam") then
-                        obj.Width0 = props.Width0 * effectScale
-                        obj.Width1 = props.Width1 * effectScale
-                        if props.CurveSize0 then
-                            obj.CurveSize0 = props.CurveSize0 * effectScale
-                            obj.CurveSize1 = props.CurveSize1 * effectScale
-                        end
-                    elseif obj:IsA("Trail") then
-                        obj.WidthScale = scaleNumberSequence(props.WidthScale, effectScale)
-                    elseif obj:IsA("PointLight") or obj:IsA("SurfaceLight") or obj:IsA("SpotLight") then
-                        obj.Range = props.Range * effectScale
-                    end
-                end
-            end)
-        end
-    end
+local function removeModel(state: ActiveState, model: Model)
+	state.pending[model] = nil
+	local r = state.renderers[model]
+	if r == nil then
+		return
+	end
+	state.renderers[model] = nil
+	local i = table.find(state.order, r)
+	if i then
+		table.remove(state.order, i)
+	end
+	if state.lensOwner == r then
+		state.lensOwner = nil
+		state.lensGrid = nil
+	end
+	local pending = state.lensPending
+	if pending and pending.owner == r then
+		state.lensPending = nil
+	end
+	Renderer.destroy(r)
+	if #state.order == 0 and state.sky then
+		Sky.destroy(state.sky)
+		state.sky = nil
+		state.skyTried = false
+	end
 end
 
-local function handleBlackHoleKick(obj)
-    for _, descendant in pairs(obj:GetDescendants()) do
-        if descendant.Name == "Hole" and descendant:IsA("BasePart") then
-            watchForDrone(descendant)
-        end
-    end
-    obj.DescendantAdded:Connect(function(descendant)
-        if descendant.Name == "Hole" and descendant:IsA("BasePart") then
-            watchForDrone(descendant)
-        end
-    end)
+local function addModel(state: ActiveState, inst: Instance)
+	if not inst:IsA("Model") then
+		return
+	end
+	local model = inst :: Model
+	if state.renderers[model] or state.pending[model] then
+		return
+	end
+	state.pending[model] = true
+	task.spawn(function()
 
-    for _, descendant in pairs(obj:GetDescendants()) do
-        applyChanges(descendant)
-    end
-    obj.DescendantAdded:Connect(applyChanges)
+		model:WaitForChild("Core", 10)
+		if active ~= state or not state.pending[model] or model.Parent == nil then
+			return
+		end
+		state.pending[model] = nil
+		local r = Renderer.new(model, state.folder, state.turbulence, warnOnce)
+		if r == nil then
+			return
+		end
+		state.renderers[model] = r
+		table.insert(state.order, r)
+		Renderer.create(r)
+	end)
 end
 
-for _, descendant in pairs(workspace:GetDescendants()) do
-    if descendant.Name == "BlackHoleKick" then
-        handleBlackHoleKick(descendant)
-    end
+local function lensScore(r: HoleRenderer): number
+	local disk = r.disk
+	if r.state == "ready" and disk and disk.tables:isBuilt() and r.distance > 0 then
+		return r.massStuds / r.distance
+	end
+	return 0
 end
 
-workspace.DescendantAdded:Connect(function(descendant)
-    if descendant.Name == "BlackHoleKick" then
-        handleBlackHoleKick(descendant)
-    end
-end)
+local function dominantHole(state: ActiveState): HoleRenderer?
+	local best: HoleRenderer? = nil
+	local bestScore = 0
+	for _, r in state.order do
+		local score = lensScore(r)
+		if score > bestScore then
+			best, bestScore = r, score
+		end
+	end
+
+	local current = state.lensOwner
+	if current and current ~= best and lensScore(current) * 1.25 > bestScore then
+		return current
+	end
+	return best
+end
+
+local function lensDistance(r: HoleRenderer): number
+	return math.clamp(r.distance / r.massStuds, 3.5, 1e7)
+end
+
+local function updateLensJob(state: ActiveState)
+	local pending = state.lensPending
+	if pending then
+		if pending.result.grid == nil and not resume(pending.job) then
+			return
+		end
+		local grid = pending.result.grid
+		if grid then
+			state.lensGrid = grid
+			state.lensOwner = pending.owner
+		end
+		state.lensPending = nil
+		return
+	end
+	local owner = dominantHole(state)
+	if owner == nil then
+		return
+	end
+	local grid = state.lensGrid
+	local D = lensDistance(owner)
+	if state.lensOwner ~= owner or grid == nil or math.abs(D / grid.D - 1) > 0.005 then
+		local tables = (owner.disk :: DiskModelState).tables
+		local result: { grid: LensGrid? } = { grid = nil }
+		local job = coroutine.create(function()
+			result.grid = Lensing.buildGrid(tables, D, LENS_GRID_N, check)
+		end)
+		state.lensPending = { owner = owner, job = job, result = result }
+	end
+end
+
+local function updateSky(state: ActiveState, camera: Camera)
+	if not CONFIG.Starfield then
+		return
+	end
+	if state.sky == nil and not state.skyTried then
+		local anyReady = false
+		for _, r in state.order do
+			if r.state == "ready" then
+				anyReady = true
+				break
+			end
+		end
+		if not anyReady then
+			return
+		end
+		state.skyTried = true
+		local playerGui = player:FindFirstChildOfClass("PlayerGui")
+		if playerGui == nil then
+			state.skyTried = false
+			return
+		end
+		state.sky = Sky.new({
+			starCount = CONFIG.StarCount,
+			starBrightness = CONFIG.StarBrightness,
+			minDistance = CONFIG.StarfieldDistance,
+			replaceSkyStars = CONFIG.ReplaceSkyStars,
+			maxLabels = CONFIG.MaxStars,
+		}, state.folder, playerGui, check)
+		if state.sky == nil then
+			warnOnce("별 배경용 이미지를 만들 수 없어서 별 배경 없이 그려요.")
+		end
+	end
+	local sky = state.sky
+	if sky == nil then
+		return
+	end
+	local owner = state.lensOwner
+	local grid = state.lensGrid
+	if owner and grid and owner.state == "ready" then
+		Sky.update(sky, camera, {
+			position = owner.position,
+			massStuds = owner.massStuds,
+			grid = grid,
+			farDistance = owner.distance + 3 * owner.diskRadiusStuds,
+		})
+	else
+
+		Sky.hide(sky)
+	end
+end
+
+type SpaceSkyState = {
+	shown: boolean,
+	want: boolean,
+	phase: number,
+	t: number,
+	effect: ColorCorrectionEffect?,
+	sky: Sky?,
+	hidden: { { inst: Instance, parent: Instance } },
+	clockConn: RBXScriptConnection?,
+	serverClock: number,
+	lastHole: number,
+}
+local space: SpaceSkyState = {
+	shown = false,
+	want = false,
+	phase = 0,
+	t = 0,
+	effect = nil,
+	sky = nil,
+	hidden = {},
+	clockConn = nil,
+	serverClock = 14,
+	lastHole = -1e9,
+}
+local NIGHT = 0
+
+local function hasSkybox(): boolean
+	local ids = CONFIG.SpaceSkybox
+	return ids.Bk ~= "" or ids.Dn ~= "" or ids.Ft ~= "" or ids.Lf ~= "" or ids.Rt ~= "" or ids.Up ~= ""
+end
+
+local function setSpace(on: boolean)
+	if on == space.shown then
+		return
+	end
+	space.shown = on
+	if on then
+		local function setAside(inst: Instance)
+			local parent = inst.Parent
+			if parent then
+				table.insert(space.hidden, { inst = inst, parent = parent })
+				inst.Parent = nil
+			end
+		end
+		for _, child in Lighting:GetChildren() do
+			if child:IsA("Sky") or child:IsA("Atmosphere") then
+				setAside(child)
+			end
+		end
+		local terrain = Workspace:FindFirstChildOfClass("Terrain")
+		local clouds = if terrain then terrain:FindFirstChildOfClass("Clouds") else nil
+		if clouds then
+			setAside(clouds)
+		end
+		local sky = Instance.new("Sky")
+		sky.Name = "BlackHoleSpaceSky"
+		sky.CelestialBodiesShown = false
+		sky.StarCount = if CONFIG.Starfield and CONFIG.ReplaceSkyStars then 0 else 3000
+		if hasSkybox() then
+			local ids = CONFIG.SpaceSkybox
+			sky.SkyboxBk, sky.SkyboxDn, sky.SkyboxFt = ids.Bk, ids.Dn, ids.Ft
+			sky.SkyboxLf, sky.SkyboxRt, sky.SkyboxUp = ids.Lf, ids.Rt, ids.Up
+		else
+
+			space.serverClock = Lighting.ClockTime
+			Lighting.ClockTime = NIGHT
+			space.clockConn = Lighting:GetPropertyChangedSignal("ClockTime"):Connect(function()
+				if Lighting.ClockTime ~= NIGHT then
+					space.serverClock = Lighting.ClockTime
+					Lighting.ClockTime = NIGHT
+				end
+			end)
+		end
+		sky.Parent = Lighting
+		space.sky = sky
+	else
+		local conn = space.clockConn
+		if conn then
+			conn:Disconnect()
+			space.clockConn = nil
+			Lighting.ClockTime = space.serverClock
+		end
+		local sky = space.sky
+		if sky then
+			sky:Destroy()
+			space.sky = nil
+		end
+		for _, entry in space.hidden do
+			if entry.parent.Parent ~= nil then
+				entry.inst.Parent = entry.parent
+			end
+		end
+		table.clear(space.hidden)
+	end
+end
+
+local function resetSpace()
+	setSpace(false)
+	local effect = space.effect
+	if effect then
+		effect:Destroy()
+		space.effect = nil
+	end
+	space.phase, space.t, space.lastHole = 0, 0, -1e9
+end
+
+local function updateSpace(dt: number, anyShown: boolean)
+	if not CONFIG.SpaceSky then
+		return
+	end
+	local now = os.clock()
+	if anyShown then
+		space.lastHole = now
+	end
+	if space.phase == 0 then
+		local want = anyShown or (space.shown and now - space.lastHole < CONFIG.SpaceSkyHold)
+		if want == space.shown then
+			return
+		end
+		space.want, space.phase, space.t = want, 1, 0
+		local effect = Instance.new("ColorCorrectionEffect")
+		effect.Name = "BlackHoleSkySwitch"
+		effect.Parent = Lighting
+		space.effect = effect
+	end
+	space.t += dt / (math.max(CONFIG.SpaceSkySwitch, 0.05) * 0.5)
+	local k
+	if space.phase == 1 then
+		k = math.min(space.t, 1)
+		if space.t >= 1 then
+			setSpace(space.want)
+			space.phase, space.t = 2, 0
+		end
+	else
+		k = 1 - math.min(space.t, 1)
+		if space.t >= 1 then
+			space.phase = 0
+			local effect = space.effect
+			if effect then
+				effect:Destroy()
+				space.effect = nil
+			end
+			return
+		end
+	end
+	local effect = space.effect
+	if effect then
+		local v = 1 - (1 - CONFIG.SpaceSkyDim) * k * k * (3 - 2 * k)
+		effect.TintColor = Color3.new(v, v, v)
+	end
+end
+
+local function onRender(dt: number)
+	local state = active
+	local camera = Workspace.CurrentCamera
+	if state == nil or camera == nil then
+		return
+	end
+	local viewport = camera.ViewportSize
+	local fovY = math.rad(camera.FieldOfView)
+	local focal = (viewport.Y * 0.5) / math.tan(fovY * 0.5)
+	local halfDiag = math.atan(math.sqrt((viewport.X * 0.5) ^ 2 + (viewport.Y * 0.5) ^ 2) / focal)
+	local light = Lighting:GetSunDirection()
+	if light.Y < -0.05 then
+		light = Lighting:GetMoonDirection()
+	end
+	Renderer.beginFrame()
+	local input: FrameInput = {
+		camera = camera,
+		dt = math.min(dt, 0.1),
+		lightDir = light,
+		halfDiagFov = halfDiag,
+		pixelsPerRadianY = focal,
+	}
+	for _, r in state.order do
+		Renderer.renderStep(r, input)
+	end
+
+	Renderer.writeImages()
+	updateSky(state, camera)
+	local anyShown = false
+	for _, r in state.order do
+		if r.state == "ready" then
+			anyShown = true
+			break
+		end
+	end
+	updateSpace(input.dt, anyShown)
+end
+
+local function onHeartbeat()
+	local state = active
+	if state == nil then
+		return
+	end
+	local budgetMs = CONFIG.JobBudgetMs
+	for _, r in state.order do
+		if Renderer.isLoading(r) then
+			budgetMs = math.max(budgetMs, CONFIG.LoadingBudgetMs)
+		elseif Renderer.isTurning(r) then
+			budgetMs = math.max(budgetMs, CONFIG.BusyBudgetMs)
+		end
+	end
+	local budget = budgetMs / 1000
+	deadline = os.clock() + budget
+	local turbulenceJob = state.turbulence.job
+	if turbulenceJob and resume(turbulenceJob) then
+		state.turbulence.job = nil
+	end
+	local n = #state.order
+	if n > 0 then
+
+		for _, r in state.order do
+			if os.clock() > deadline then
+				break
+			end
+			if Renderer.isLoading(r) then
+				Renderer.jobStep(r, resume, check)
+			end
+		end
+		state.roundRobin = state.roundRobin % n + 1
+		for pass = 1, 2 do
+			for k = 0, n - 1 do
+				if os.clock() > deadline then
+					break
+				end
+				local r = state.order[(state.roundRobin + k - 1) % n + 1]
+				if not Renderer.isLoading(r) and r.offscreen == (pass == 2) then
+					Renderer.jobStep(r, resume, check)
+				end
+			end
+		end
+	end
+	local sky = state.sky
+	if sky and sky.job and os.clock() < deadline then
+		if resume(sky.job) then
+			sky.job = nil
+		end
+	end
+	if os.clock() < deadline then
+		updateLensJob(state)
+	end
+end
+
+local function teardown()
+	local state = active
+	if state == nil then
+		return
+	end
+	active = nil
+	RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
+	for _, c in state.connections do
+		c:Disconnect()
+	end
+	table.clear(state.connections)
+	for _, r in state.order do
+		Renderer.destroy(r)
+	end
+	table.clear(state.order)
+	table.clear(state.renderers)
+	table.clear(state.pending)
+	if state.sky then
+		Sky.destroy(state.sky)
+		state.sky = nil
+	end
+	Renderer.clearPool()
+	resetSpace()
+	if state.folder.Parent then
+		state.folder:Destroy()
+	end
+end
+
+local function setup()
+	if active then
+		return
+	end
+
+	local old = Workspace:FindFirstChild(FOLDER_NAME)
+	if old then
+		old:Destroy()
+	end
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	local oldGui = playerGui and playerGui:FindFirstChild("BlackHoleStarfield")
+	if oldGui then
+		oldGui:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = FOLDER_NAME
+	folder.Parent = Workspace
+	local state: ActiveState = {
+		folder = folder,
+		renderers = {},
+		order = {},
+		pending = {},
+		turbulence = Renderer.newTurbulence(check),
+		sky = nil,
+		skyTried = false,
+		lensOwner = nil,
+		lensGrid = nil,
+		lensPending = nil,
+		roundRobin = 0,
+		connections = {},
+	}
+	active = state
+	table.insert(state.connections, CollectionService:GetInstanceAddedSignal(CONFIG.Tag):Connect(function(inst)
+		addModel(state, inst)
+	end))
+	table.insert(state.connections, CollectionService:GetInstanceRemovedSignal(CONFIG.Tag):Connect(function(inst)
+		if inst:IsA("Model") then
+			removeModel(state, inst)
+		end
+	end))
+	table.insert(state.connections, RunService.Heartbeat:Connect(onHeartbeat))
+
+	table.insert(state.connections, folder.Destroying:Connect(function()
+		if active == state then
+			teardown()
+		end
+	end))
+	RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value + 1, onRender)
+	for _, inst in CollectionService:GetTagged(CONFIG.Tag) do
+		addModel(state, inst)
+	end
+end
+
+local function halt()
+	teardown()
+	for _, c in persistent do
+		c:Disconnect()
+	end
+	table.clear(persistent)
+end
+
+local function boot()
+	halt()
+	setup()
+end
+
+type Copy = { boot: () -> (), halt: () -> () }
+type Registry = { copies: { Copy }, active: Copy? }
+local existing = shared[REGISTRY_KEY]
+local registry: Registry = if type(existing) == "table" then existing :: any else { copies = {}, active = nil :: Copy? }
+shared[REGISTRY_KEY] = registry
+local me: Copy = { boot = boot, halt = halt }
+local previous = registry.active
+if previous then
+	pcall(previous.halt)
+end
+table.insert(registry.copies, me)
+registry.active = me
+
+local scriptInstance: Instance? = if typeof(script) == "Instance" then script else nil
+if scriptInstance then
+	local retired: RBXScriptConnection? = nil
+	retired = scriptInstance.Destroying:Connect(function()
+		local i = table.find(registry.copies, me)
+		if i then
+			table.remove(registry.copies, i)
+		end
+		if registry.active == me then
+			halt()
+			registry.active = nil
+			local nextCopy = registry.copies[#registry.copies]
+			if nextCopy then
+				registry.active = nextCopy
+				pcall(nextCopy.boot)
+			end
+		end
+		if retired then
+			retired:Disconnect()
+		end
+	end)
+end
+
+boot()
+
+do
+	local KICK = {
+		CoreScale = 1,
+		DiskScale = 5,
+		RotationPeriod = 8,
+		ShrinkSpeed = 1,
+
+		Tilt = CFrame.identity,
+		SoundId = "rbxassetid://72594294649022",
+	}
+
+	local kickConnections: { RBXScriptConnection } = {}
+	local function track(c: RBXScriptConnection)
+		table.insert(kickConnections, c)
+	end
+
+	local function destroyLater(inst: Instance)
+		task.defer(function()
+			if inst.Parent then
+				inst:Destroy()
+			end
+		end)
+	end
+
+	local function watchForDrone(holeObj: Instance)
+		for _, c in holeObj:GetDescendants() do
+			if c.Name == "Drone" then
+				destroyLater(c)
+			end
+		end
+		track(holeObj.DescendantAdded:Connect(function(c)
+			if c.Name == "Drone" then
+				destroyLater(c)
+			end
+		end))
+	end
+
+	type Follower = {
+		child: BasePart,
+		model: Model,
+		core: Part,
+		guide: Part,
+		sound: Sound,
+		baseCore: Vector3,
+		baseGuide: Vector3,
+		lastPos: Vector3,
+		shrink: number,
+	}
+	local followers: { Follower } = {}
+	local FOLLOW_STEP = "BlackHoleKickFollow"
+
+	local function followStep(dt: number)
+		for i = #followers, 1, -1 do
+			local f = followers[i]
+			if f.model.Parent == nil then
+				table.remove(followers, i)
+				continue
+			end
+			if f.child.Parent ~= nil and f.shrink >= 1 then
+				f.lastPos = f.child.Position
+			else
+				f.shrink -= dt * KICK.ShrinkSpeed
+				if f.shrink <= 0 then
+					f.model:Destroy()
+					table.remove(followers, i)
+					continue
+				end
+				f.core.Size = f.baseCore * f.shrink
+				f.guide.Size = f.baseGuide * f.shrink
+				f.sound.Volume = 2 * f.shrink
+			end
+			local cf = CFrame.new(f.lastPos) * KICK.Tilt
+			if f.core.CFrame ~= cf then
+				f.core.CFrame = cf
+				f.guide.CFrame = cf
+			end
+		end
+	end
+	RunService:BindToRenderStep(FOLLOW_STEP, Enum.RenderPriority.Camera.Value, followStep)
+
+	local function attachLensModel(child: BasePart)
+		child:SetAttribute("HasCustomHole", true)
+
+		local coreSize = math.max(math.min(child.Size.X, child.Size.Y, child.Size.Z) * KICK.CoreScale, 0.05)
+		local diskSize = coreSize * KICK.DiskScale
+		local cf = CFrame.new(child.Position) * KICK.Tilt
+
+		local model = Instance.new("Model")
+		model.Name = "CustomHoleModel"
+		model:SetAttribute("RotationPeriod", KICK.RotationPeriod)
+
+		local function makePart(name: string, partSize: Vector3): Part
+			local part = Instance.new("Part")
+			part.Name = name
+			part.Size = partSize
+			part.Transparency = 1
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.CastShadow = false
+			part.CFrame = cf
+			part.Parent = model
+			return part
+		end
+
+		local core = makePart("Core", Vector3.new(coreSize, coreSize, coreSize))
+		local guide = makePart("DiskGuide", Vector3.new(0.05, diskSize, diskSize))
+		model.PrimaryPart = core
+		model.Parent = Workspace
+
+		local bhSound = Instance.new("Sound")
+		bhSound.SoundId = KICK.SoundId
+		bhSound.PlaybackSpeed = 0.5
+		bhSound.Volume = 1.8
+		bhSound.Looped = true
+		bhSound.RollOffMaxDistance = 130
+		bhSound.RollOffMinDistance = 15
+		bhSound.Parent = core
+		bhSound:Play()
+
+		CollectionService:AddTag(model, CONFIG.Tag)
+
+		table.insert(followers, {
+			child = child,
+			model = model,
+			core = core,
+			guide = guide,
+			sound = bhSound,
+			baseCore = core.Size,
+			baseGuide = guide.Size,
+			lastPos = child.Position,
+			shrink = 1,
+		})
+	end
+
+	local function hideGui(gui: BillboardGui)
+		gui.Enabled = false
+		for _, element in gui:GetDescendants() do
+			if element:IsA("GuiObject") then
+				element.BackgroundTransparency = 1
+			end
+			if element:IsA("TextLabel") or element:IsA("TextButton") or element:IsA("TextBox") then
+				element.TextTransparency = 1
+			elseif element:IsA("ImageLabel") or element:IsA("ImageButton") then
+				element.ImageTransparency = 1
+			end
+		end
+	end
+
+	local function applyChanges(child: Instance)
+		if child.Name == "Drone" then
+			destroyLater(child)
+			return
+		end
+		if child.Name == "BillboardGui" and child:IsA("BillboardGui") then
+			local gui = child
+			hideGui(gui)
+			track(gui.Changed:Connect(function()
+				if gui.Enabled then
+					hideGui(gui)
+				end
+			end))
+			track(gui.DescendantAdded:Connect(function()
+				hideGui(gui)
+			end))
+		elseif child.Name == "Hole" and child:IsA("BasePart") then
+			local hole = child
+			task.wait(0.1)
+			hole.Transparency = 1
+			track(hole:GetPropertyChangedSignal("Transparency"):Connect(function()
+				if hole.Transparency ~= 1 then
+					hole.Transparency = 1
+				end
+			end))
+			if not hole:GetAttribute("HasCustomHole") then
+				attachLensModel(hole)
+			end
+		end
+	end
+
+	local function handleBlackHoleKick(obj: Instance)
+		for _, descendant in obj:GetDescendants() do
+			if descendant.Name == "Hole" and descendant:IsA("BasePart") then
+				watchForDrone(descendant)
+			end
+		end
+		track(obj.DescendantAdded:Connect(function(descendant)
+			if descendant.Name == "Hole" and descendant:IsA("BasePart") then
+				watchForDrone(descendant)
+			end
+		end))
+		for _, descendant in obj:GetDescendants() do
+			task.spawn(applyChanges, descendant)
+		end
+		track(obj.DescendantAdded:Connect(applyChanges))
+	end
+
+	for _, descendant in Workspace:GetDescendants() do
+		if descendant.Name == "BlackHoleKick" then
+			handleBlackHoleKick(descendant)
+		end
+	end
+	track(Workspace.DescendantAdded:Connect(function(descendant)
+		if descendant.Name == "BlackHoleKick" then
+			handleBlackHoleKick(descendant)
+		end
+	end))
+
+	if typeof(script) == "Instance" then
+		local stopKick: RBXScriptConnection? = nil
+		stopKick = (script :: Instance).Destroying:Connect(function()
+			for _, c in kickConnections do
+				c:Disconnect()
+			end
+			table.clear(kickConnections)
+			RunService:UnbindFromRenderStep(FOLLOW_STEP)
+			for _, f in followers do
+				f.model:Destroy()
+			end
+			table.clear(followers)
+			if stopKick then
+				stopKick:Disconnect()
+			end
+		end)
+	end
+end
