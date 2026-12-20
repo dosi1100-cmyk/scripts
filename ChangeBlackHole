@@ -1,72 +1,65 @@
+--!strict
+--!optimize 2
+
 local CONFIG = {
-	ToggleKey = Enum.KeyCode.F7, -- Toggle: F7 (shows / hides every black hole)
+	ToggleKey = Enum.KeyCode.F7,
 	Tag = "BlackHole",
-	Starfield = true, -- lensed star background: the visible warping of space around the hole
-	StarCount = 8000, -- about a third are bright enough to show; the rest appear only when lensed
+	Starfield = true,
+	StarCount = 8000,
 	StarBrightness = 1,
-	StarfieldDistance = 15000, -- studs; stars are drawn at least this far from the camera
-	ReplaceSkyStars = true, -- hide the Sky's own unlensed stars while the starfield is shown
-	JobBudgetMs = 2, -- background computation per frame
-	BusyBudgetMs = 4, -- ... while the view of a disk changes quickly (keeps its shape up to date)
-	LoadingBudgetMs = 5, -- ... while a black hole is loading
+	StarfieldDistance = 15000,
+	ReplaceSkyStars = true,
+	JobBudgetMs = 2,
+	BusyBudgetMs = 4,
+	LoadingBudgetMs = 5,
 }
 
-----------------------------------------------------------------------------------------------------
--- Implementation (no need to edit below this line)
-----------------------------------------------------------------------------------------------------
-
--- Physics
 type PhysicsTables = {
-	radii: { number }, -- row radii (any order, as supplied)
+	radii: { number },
 	K: number,
-	uSorted: { number }, -- ascending u = 1/r
-	rowOfSorted: { number }, -- sorted index -> supplied row index
+	uSorted: { number },
+	rowOfSorted: { number },
 	bA: { number },
 	bB: { number },
-	psiA: { number }, -- [ (j-1)*K + kSupplied ]
+	psiA: { number },
 	psiB: { number },
 	psipA: { number },
 	psipB: { number },
 	bmax: { number },
 	psiJ: { number },
-	-- observer-dependent
 	D: number,
 	invN: number,
 	invMax: number,
-	inv: { number }, -- [ (k-1)*invN + i ] = q at Psi = (i-1)/(invN-1)*invMax
-	-- build progress
+	inv: { number },
 	_stage: number,
 	_j: number,
 	_tmp: { number },
-	-- methods (metatable)
 	buildStep: (self: PhysicsTables, budget: number) -> boolean,
 	isBuilt: (self: PhysicsTables) -> boolean,
 	setObserver: (self: PhysicsTables, D: number, check: (() -> ())?) -> (),
 	solveB: (self: PhysicsTables, k: number, psiTarget: number) -> number,
 }
 
--- Turbulence
 type TurbulenceParams = {
-	octaves: number, -- number of noise octaves
-	azimuthCells: number, -- coarse features around the full ring
-	anisotropy: number, -- radial/azimuthal frequency ratio (streak elongation)
-	spiral: number, -- radians of trailing twist across ln(r) span (sheared look)
-	gain: number, -- amplitude falloff per octave
-	filament: number, -- 0..1 mix of ridged (filament) noise
-	contrast: number, -- 0..1 strength of the modulation
+	octaves: number,
+	azimuthCells: number,
+	anisotropy: number,
+	spiral: number,
+	gain: number,
+	filament: number,
+	contrast: number,
 	seed: number,
 }
 
--- DiskModel
 type DiskShading = {
-	innerTemperature: number, -- K at the inner edge (before Doppler / gravitational shifts)
-	temperatureIndex: number, -- T ~ (r / rIn)^-index
-	emissivityIndex: number, -- emitted brightness ~ (r / rIn)^-index
-	innerTaper: number, -- the plunging inner edge fades over this fraction of rIn
-	doppler: number, -- 0 = none, 1 = full relativistic beaming
+	innerTemperature: number,
+	temperatureIndex: number,
+	emissivityIndex: number,
+	innerTaper: number,
+	doppler: number,
 	minTemperature: number,
 	maxTemperature: number,
-	fadeStart: number, -- w where the outer fade begins
+	fadeStart: number,
 	fadePower: number,
 }
 
@@ -90,37 +83,32 @@ type DiskModelState = {
 	inc: number,
 	D: number,
 	geometryValid: boolean,
-	extent: { number }, -- per sheet max |x|,|y| of the last solve
-	colPhi: { number }, -- disk azimuth of every grid column (nPhi + 1 values, 0 .. 2 pi)
-	colLookup: { number }, -- fractional column index at phi = 2 pi k / COL_LOOKUP (k = 0 .. COL_LOOKUP)
-	-- shading scratch and two alternating atlas outputs (the one on screen stays untouched)
+	extent: { number },
+	colPhi: { number },
+	colLookup: { number },
 	shadeScratch: { number }?,
 	blurScratch: { number }?,
 	atlasSlots: { { alpha: { number }, bytes: buffer } },
 	atlasParity: number,
 }
 
--- Colour atlas of one half (atlasW x 128): sRGB bytes with alpha = base opacity.
 type DiskAtlas = {
 	width: number,
 	bytes: buffer,
-	alpha: { number }, -- base opacity per texel
-	peak: number, -- emissive strength that restores linear radiance
-	alphaRows: { number }, -- rows (0-based, one half) with an opacity below 1 somewhere
+	alpha: { number },
+	peak: number,
+	alphaRows: { number },
 }
 
--- Lensing
 type Lens = {
 	D: number,
-	thetaC: number, -- shadow edge angle
-	-- samples sorted by increasing theta (and increasing B)
+	thetaC: number,
 	th: { number },
 	bb: { number },
 	n: number,
 	thetaMax: number,
 }
 
--- Uniform grid over beta in [0, pi]: image angles of the primary (th1) and secondary (th2) image.
 type LensGrid = {
 	D: number,
 	N: number,
@@ -130,32 +118,30 @@ type LensGrid = {
 	thetaC: number,
 }
 
--- StarCatalog
 type StarCatalogData = {
 	count: number,
 	x: { number },
 	y: { number },
 	z: { number },
-	lum: { number }, -- relative brightness (brightest ~1)
+	lum: { number },
 	r: { number },
 	g: { number },
 	b: { number },
 }
 
--- Sky
 type SkyConfig = {
 	starCount: number,
 	starBrightness: number,
-	minDistance: number, -- studs; the starfield is drawn at least this far from the camera
+	minDistance: number,
 	replaceSkyStars: boolean,
 	maxLabels: number,
 }
 
 type SkyLens = {
-	position: Vector3, -- hole centre (studs)
-	massStuds: number, -- M in studs
-	grid: LensGrid, -- lens map (built for a distance close to the current one)
-	farDistance: number, -- distance beyond which the starfield must be drawn
+	position: Vector3,
+	massStuds: number,
+	grid: LensGrid,
+	farDistance: number,
 }
 
 type SkyState = {
@@ -163,7 +149,6 @@ type SkyState = {
 	ready: boolean,
 	job: thread?,
 	catalog: StarCatalogData,
-	-- buckets: cube-map cells for coarse culling
 	bucketDirX: { number },
 	bucketDirY: { number },
 	bucketDirZ: { number },
@@ -181,7 +166,6 @@ type SkyState = {
 	labelFrame: { number },
 	keyLabel: { [number]: number },
 	freeLabels: { number },
-	-- lensed image directions cached per star (recomputed when the lens moved enough)
 	cacheCode: { number },
 	cX1: { number },
 	cY1: { number },
@@ -191,7 +175,7 @@ type SkyState = {
 	cY2: { number },
 	cZ2: { number },
 	cF2: { number },
-	epoch: { number }, -- per sensitivity class
+	epoch: { number },
 	refGrid: LensGrid?,
 	refO: { Vector3 },
 	refD: { number },
@@ -202,13 +186,12 @@ type SkyState = {
 	visibleCount: number,
 	createdThisFrame: number,
 	labelsDeferred: boolean,
-	shownAt: number?, -- os.clock() when the starfield became visible (fades in from there)
+	shownAt: number?,
 	guiGone: RBXScriptConnection?,
 	skyStarRestore: { sky: Sky, count: number }?,
 	destroyed: boolean,
 }
 
--- Renderer
 type TurbulenceShared = {
 	ready: boolean,
 	phases: { buffer },
@@ -237,14 +220,10 @@ type SheetLayer = {
 	normalId: number,
 	part: MeshPart?,
 	sa: SurfaceAppearance?,
-	-- the direct image's base layer is drawn twice: two coverage-0.98 passes make it opaque, so the
-	-- secondary image behind it cannot show through the required 2% part transparency
 	twin: MeshPart?,
 	twinSa: SurfaceAppearance?,
 }
 
--- How a sheet's image changes with inclination near the inclination it was solved for, fitted
--- from two consecutive solves: y' = y (1 + a d) + b d and x' = x (1 + c d), d = inclination - inc.
 type SheetBridge = { a: number, b: number, c: number, inc: number }
 
 type ColumnLayout = { colPhi: { number }, lookup: { number } }
@@ -256,15 +235,15 @@ type ViewResult = {
 	settingsKey: string,
 	atlas: DiskAtlas,
 	atlasIsNew: boolean,
-	positions: { { Vector3 } }, -- sheets 1 and 2, normalised by extent
+	positions: { { Vector3 } },
 	colPhi: { number },
 	colLookup: { number },
 	band: number,
-	uvs: { { { Vector2 } } }?, -- [sheet][half + 1], only when the column azimuths moved
+	uvs: { { { Vector2 } } }?,
 	extent: { number },
-	s2x: { number }, -- raw positions (M) of the photon ring sheet (order 2), for its widening
+	s2x: { number },
 	s2y: { number },
-	rawX: { { number } }, -- raw positions (M) of every sheet, for the next bridge fit
+	rawX: { { number } },
 	rawY: { { number } },
 	bridges: { SheetBridge },
 }
@@ -275,9 +254,8 @@ type HoleRenderer = {
 	guide: BasePart?,
 	folder: Folder,
 	turbulence: TurbulenceShared,
-	state: string, -- "creating" | "ready" | "failed" | "destroyed"
+	state: string,
 	warn: (string) -> (),
-	-- geometry
 	disk: DiskModelState?,
 	buildingDisk: DiskModelState?,
 	buildJob: thread?,
@@ -288,21 +266,18 @@ type HoleRenderer = {
 	solvedD: number,
 	solvedKey: string,
 	solvedROut: number,
-	-- Roblox objects
 	atlasImage: EditableImage?,
 	maskImage: EditableImage?,
 	atlasBuffer: buffer,
 	maskBuffer: buffer,
 	shadowMesh: EditableMesh?,
 	shadowPart: MeshPart?,
-	layers: { { SheetLayer } }, -- [sheet][half + 1]
+	layers: { { SheetLayer } },
 	created: boolean,
-	-- display state
 	committedColPhi: { number },
 	committedLookup: { number },
-	columnBand: number, -- band of the committed column layout (-1 before the first solve)
-	layouts: { [number]: ColumnLayout }, -- column layouts by band
-	-- arrays reused by every solve (a solve allocates almost nothing, keeping the GC quiet)
+	columnBand: number,
+	layouts: { [number]: ColumnLayout },
 	rawPool: { { x: { { number } }, y: { { number } } } },
 	positionScratch: { { Vector3 } },
 	uvScratch: { { { Vector2 } } },
@@ -313,21 +288,21 @@ type HoleRenderer = {
 	extent: { number },
 	s2x: { number },
 	s2y: { number },
-	s2Width: number, -- 25th percentile radial width of the photon ring sheet (M)
+	s2Width: number,
 	s2Expand: number,
 	maskRowSrc: { number },
 	maskRowSpeed: { number },
 	maskShift: { number },
 	commitStage: number,
-	bridges: { SheetBridge }, -- per sheet, as on screen (sheet 1 switches one frame before 2 and 3)
-	bridgeSX: { number }, -- this frame's bridge per sheet: x scale, y scale, y shift (M)
+	bridges: { SheetBridge },
+	bridgeSX: { number },
 	bridgeSY: { number },
 	bridgeTY: { number },
-	rawX: { { number } }, -- raw positions of the committed solve
+	rawX: { { number } },
 	rawY: { { number } },
 	rawInc: number,
 	rawD: number,
-	tau: number, -- elapsed inner-edge orbits
+	tau: number,
 	wB: number,
 	wBWritten: number,
 	atlasPending: boolean,
@@ -335,148 +310,142 @@ type HoleRenderer = {
 	fadeIn: number,
 	inView: boolean,
 	normalLocal: Vector3,
-	-- last frame (for the sky and the scheduler)
 	viewKnown: boolean,
 	inclination: number,
-	inclinationRate: number, -- radians per second (smoothed)
-	latencyGeometry: number, -- seconds from starting a solve to its commit (smoothed), atlas kept
-	latencyShade: number, -- ... and when the colour atlas is recomputed
+	inclinationRate: number,
+	latencyGeometry: number,
+	latencyShade: number,
 	jobStarted: number,
-	clock: number, -- game time accumulated from frame deltas (same time base as the rate)
+	clock: number,
 	position: Vector3,
 	massStuds: number,
 	diskRadiusStuds: number,
 	distance: number,
 	settings: HoleSettings,
 	settingsKey: string,
-	-- proxies
 	coreLTM: number,
 	guideLTM: number,
 	connections: { RBXScriptConnection },
 }
 
 local Spectrum = (function()
-	-- Blackbody colour (linear sRGB, max channel = 1) from 1000 K to 12000 K in 100 K steps.
-	-- Generated from Planck's law integrated against the CIE 1931 colour matching functions
-	-- (Wyman-Sloan-Shirley analytic fit), converted XYZ -> linear sRGB (D65).
 	local Spectrum = {}
 
 	local T0, DT, COUNT = 1000, 100, 111
 	local LUT = {
-		1.0000, 0.0286, 0.0000, -- 1000 K
-		1.0000, 0.0502, 0.0000, -- 1100 K
-		1.0000, 0.0731, 0.0000, -- 1200 K
-		1.0000, 0.0967, 0.0000, -- 1300 K
-		1.0000, 0.1208, 0.0000, -- 1400 K
-		1.0000, 0.1451, 0.0000, -- 1500 K
-		1.0000, 0.1696, 0.0000, -- 1600 K
-		1.0000, 0.1940, 0.0000, -- 1700 K
-		1.0000, 0.2183, 0.0000, -- 1800 K
-		1.0000, 0.2424, 0.0000, -- 1900 K
-		1.0000, 0.2663, 0.0077, -- 2000 K
-		1.0000, 0.2898, 0.0172, -- 2100 K
-		1.0000, 0.3130, 0.0281, -- 2200 K
-		1.0000, 0.3358, 0.0401, -- 2300 K
-		1.0000, 0.3582, 0.0534, -- 2400 K
-		1.0000, 0.3803, 0.0677, -- 2500 K
-		1.0000, 0.4019, 0.0832, -- 2600 K
-		1.0000, 0.4230, 0.0996, -- 2700 K
-		1.0000, 0.4438, 0.1170, -- 2800 K
-		1.0000, 0.4641, 0.1353, -- 2900 K
-		1.0000, 0.4839, 0.1545, -- 3000 K
-		1.0000, 0.5034, 0.1744, -- 3100 K
-		1.0000, 0.5223, 0.1950, -- 3200 K
-		1.0000, 0.5409, 0.2163, -- 3300 K
-		1.0000, 0.5590, 0.2381, -- 3400 K
-		1.0000, 0.5767, 0.2605, -- 3500 K
-		1.0000, 0.5939, 0.2834, -- 3600 K
-		1.0000, 0.6108, 0.3067, -- 3700 K
-		1.0000, 0.6272, 0.3304, -- 3800 K
-		1.0000, 0.6433, 0.3544, -- 3900 K
-		1.0000, 0.6589, 0.3788, -- 4000 K
-		1.0000, 0.6742, 0.4033, -- 4100 K
-		1.0000, 0.6890, 0.4281, -- 4200 K
-		1.0000, 0.7035, 0.4531, -- 4300 K
-		1.0000, 0.7177, 0.4781, -- 4400 K
-		1.0000, 0.7315, 0.5033, -- 4500 K
-		1.0000, 0.7449, 0.5286, -- 4600 K
-		1.0000, 0.7580, 0.5539, -- 4700 K
-		1.0000, 0.7707, 0.5792, -- 4800 K
-		1.0000, 0.7832, 0.6045, -- 4900 K
-		1.0000, 0.7953, 0.6297, -- 5000 K
-		1.0000, 0.8071, 0.6549, -- 5100 K
-		1.0000, 0.8186, 0.6800, -- 5200 K
-		1.0000, 0.8298, 0.7050, -- 5300 K
-		1.0000, 0.8408, 0.7299, -- 5400 K
-		1.0000, 0.8514, 0.7547, -- 5500 K
-		1.0000, 0.8618, 0.7793, -- 5600 K
-		1.0000, 0.8719, 0.8038, -- 5700 K
-		1.0000, 0.8818, 0.8280, -- 5800 K
-		1.0000, 0.8914, 0.8521, -- 5900 K
-		1.0000, 0.9007, 0.8760, -- 6000 K
-		1.0000, 0.9099, 0.8997, -- 6100 K
-		1.0000, 0.9188, 0.9232, -- 6200 K
-		1.0000, 0.9275, 0.9465, -- 6300 K
-		1.0000, 0.9359, 0.9696, -- 6400 K
-		1.0000, 0.9442, 0.9924, -- 6500 K
-		0.9853, 0.9382, 1.0000, -- 6600 K
-		0.9641, 0.9256, 1.0000, -- 6700 K
-		0.9439, 0.9135, 1.0000, -- 6800 K
-		0.9249, 0.9020, 1.0000, -- 6900 K
-		0.9067, 0.8909, 1.0000, -- 7000 K
-		0.8895, 0.8803, 1.0000, -- 7100 K
-		0.8731, 0.8702, 1.0000, -- 7200 K
-		0.8575, 0.8604, 1.0000, -- 7300 K
-		0.8426, 0.8511, 1.0000, -- 7400 K
-		0.8284, 0.8421, 1.0000, -- 7500 K
-		0.8149, 0.8334, 1.0000, -- 7600 K
-		0.8019, 0.8251, 1.0000, -- 7700 K
-		0.7895, 0.8171, 1.0000, -- 7800 K
-		0.7777, 0.8094, 1.0000, -- 7900 K
-		0.7663, 0.8020, 1.0000, -- 8000 K
-		0.7554, 0.7948, 1.0000, -- 8100 K
-		0.7449, 0.7879, 1.0000, -- 8200 K
-		0.7349, 0.7812, 1.0000, -- 8300 K
-		0.7252, 0.7748, 1.0000, -- 8400 K
-		0.7160, 0.7686, 1.0000, -- 8500 K
-		0.7071, 0.7625, 1.0000, -- 8600 K
-		0.6985, 0.7567, 1.0000, -- 8700 K
-		0.6902, 0.7511, 1.0000, -- 8800 K
-		0.6823, 0.7456, 1.0000, -- 8900 K
-		0.6746, 0.7403, 1.0000, -- 9000 K
-		0.6672, 0.7352, 1.0000, -- 9100 K
-		0.6600, 0.7302, 1.0000, -- 9200 K
-		0.6532, 0.7254, 1.0000, -- 9300 K
-		0.6465, 0.7207, 1.0000, -- 9400 K
-		0.6400, 0.7162, 1.0000, -- 9500 K
-		0.6338, 0.7118, 1.0000, -- 9600 K
-		0.6278, 0.7075, 1.0000, -- 9700 K
-		0.6220, 0.7033, 1.0000, -- 9800 K
-		0.6163, 0.6993, 1.0000, -- 9900 K
-		0.6109, 0.6953, 1.0000, -- 10000 K
-		0.6056, 0.6915, 1.0000, -- 10100 K
-		0.6004, 0.6878, 1.0000, -- 10200 K
-		0.5954, 0.6842, 1.0000, -- 10300 K
-		0.5906, 0.6806, 1.0000, -- 10400 K
-		0.5859, 0.6772, 1.0000, -- 10500 K
-		0.5814, 0.6738, 1.0000, -- 10600 K
-		0.5769, 0.6706, 1.0000, -- 10700 K
-		0.5726, 0.6674, 1.0000, -- 10800 K
-		0.5685, 0.6643, 1.0000, -- 10900 K
-		0.5644, 0.6613, 1.0000, -- 11000 K
-		0.5605, 0.6583, 1.0000, -- 11100 K
-		0.5566, 0.6555, 1.0000, -- 11200 K
-		0.5529, 0.6526, 1.0000, -- 11300 K
-		0.5492, 0.6499, 1.0000, -- 11400 K
-		0.5457, 0.6472, 1.0000, -- 11500 K
-		0.5422, 0.6446, 1.0000, -- 11600 K
-		0.5389, 0.6420, 1.0000, -- 11700 K
-		0.5356, 0.6395, 1.0000, -- 11800 K
-		0.5324, 0.6371, 1.0000, -- 11900 K
-		0.5293, 0.6347, 1.0000, -- 12000 K
+		1.0000, 0.0286, 0.0000,
+		1.0000, 0.0502, 0.0000,
+		1.0000, 0.0731, 0.0000,
+		1.0000, 0.0967, 0.0000,
+		1.0000, 0.1208, 0.0000,
+		1.0000, 0.1451, 0.0000,
+		1.0000, 0.1696, 0.0000,
+		1.0000, 0.1940, 0.0000,
+		1.0000, 0.2183, 0.0000,
+		1.0000, 0.2424, 0.0000,
+		1.0000, 0.2663, 0.0077,
+		1.0000, 0.2898, 0.0172,
+		1.0000, 0.3130, 0.0281,
+		1.0000, 0.3358, 0.0401,
+		1.0000, 0.3582, 0.0534,
+		1.0000, 0.3803, 0.0677,
+		1.0000, 0.4019, 0.0832,
+		1.0000, 0.4230, 0.0996,
+		1.0000, 0.4438, 0.1170,
+		1.0000, 0.4641, 0.1353,
+		1.0000, 0.4839, 0.1545,
+		1.0000, 0.5034, 0.1744,
+		1.0000, 0.5223, 0.1950,
+		1.0000, 0.5409, 0.2163,
+		1.0000, 0.5590, 0.2381,
+		1.0000, 0.5767, 0.2605,
+		1.0000, 0.5939, 0.2834,
+		1.0000, 0.6108, 0.3067,
+		1.0000, 0.6272, 0.3304,
+		1.0000, 0.6433, 0.3544,
+		1.0000, 0.6589, 0.3788,
+		1.0000, 0.6742, 0.4033,
+		1.0000, 0.6890, 0.4281,
+		1.0000, 0.7035, 0.4531,
+		1.0000, 0.7177, 0.4781,
+		1.0000, 0.7315, 0.5033,
+		1.0000, 0.7449, 0.5286,
+		1.0000, 0.7580, 0.5539,
+		1.0000, 0.7707, 0.5792,
+		1.0000, 0.7832, 0.6045,
+		1.0000, 0.7953, 0.6297,
+		1.0000, 0.8071, 0.6549,
+		1.0000, 0.8186, 0.6800,
+		1.0000, 0.8298, 0.7050,
+		1.0000, 0.8408, 0.7299,
+		1.0000, 0.8514, 0.7547,
+		1.0000, 0.8618, 0.7793,
+		1.0000, 0.8719, 0.8038,
+		1.0000, 0.8818, 0.8280,
+		1.0000, 0.8914, 0.8521,
+		1.0000, 0.9007, 0.8760,
+		1.0000, 0.9099, 0.8997,
+		1.0000, 0.9188, 0.9232,
+		1.0000, 0.9275, 0.9465,
+		1.0000, 0.9359, 0.9696,
+		1.0000, 0.9442, 0.9924,
+		0.9853, 0.9382, 1.0000,
+		0.9641, 0.9256, 1.0000,
+		0.9439, 0.9135, 1.0000,
+		0.9249, 0.9020, 1.0000,
+		0.9067, 0.8909, 1.0000,
+		0.8895, 0.8803, 1.0000,
+		0.8731, 0.8702, 1.0000,
+		0.8575, 0.8604, 1.0000,
+		0.8426, 0.8511, 1.0000,
+		0.8284, 0.8421, 1.0000,
+		0.8149, 0.8334, 1.0000,
+		0.8019, 0.8251, 1.0000,
+		0.7895, 0.8171, 1.0000,
+		0.7777, 0.8094, 1.0000,
+		0.7663, 0.8020, 1.0000,
+		0.7554, 0.7948, 1.0000,
+		0.7449, 0.7879, 1.0000,
+		0.7349, 0.7812, 1.0000,
+		0.7252, 0.7748, 1.0000,
+		0.7160, 0.7686, 1.0000,
+		0.7071, 0.7625, 1.0000,
+		0.6985, 0.7567, 1.0000,
+		0.6902, 0.7511, 1.0000,
+		0.6823, 0.7456, 1.0000,
+		0.6746, 0.7403, 1.0000,
+		0.6672, 0.7352, 1.0000,
+		0.6600, 0.7302, 1.0000,
+		0.6532, 0.7254, 1.0000,
+		0.6465, 0.7207, 1.0000,
+		0.6400, 0.7162, 1.0000,
+		0.6338, 0.7118, 1.0000,
+		0.6278, 0.7075, 1.0000,
+		0.6220, 0.7033, 1.0000,
+		0.6163, 0.6993, 1.0000,
+		0.6109, 0.6953, 1.0000,
+		0.6056, 0.6915, 1.0000,
+		0.6004, 0.6878, 1.0000,
+		0.5954, 0.6842, 1.0000,
+		0.5906, 0.6806, 1.0000,
+		0.5859, 0.6772, 1.0000,
+		0.5814, 0.6738, 1.0000,
+		0.5769, 0.6706, 1.0000,
+		0.5726, 0.6674, 1.0000,
+		0.5685, 0.6643, 1.0000,
+		0.5644, 0.6613, 1.0000,
+		0.5605, 0.6583, 1.0000,
+		0.5566, 0.6555, 1.0000,
+		0.5529, 0.6526, 1.0000,
+		0.5492, 0.6499, 1.0000,
+		0.5457, 0.6472, 1.0000,
+		0.5422, 0.6446, 1.0000,
+		0.5389, 0.6420, 1.0000,
+		0.5356, 0.6395, 1.0000,
+		0.5324, 0.6371, 1.0000,
+		0.5293, 0.6347, 1.0000,
 	}
 
-	-- Returns linear r, g, b (max channel 1) for temperature T (clamped to the table range).
 	function Spectrum.blackbody(T: number): (number, number, number)
 		local x = (T - T0) / DT
 		if x < 0 then x = 0 elseif x > COUNT - 1 then x = COUNT - 1 end
@@ -490,7 +459,6 @@ local Spectrum = (function()
 		return LUT[o], LUT[o + 1], LUT[o + 2]
 	end
 
-	-- Linear -> sRGB transfer for one channel in [0, 1].
 	function Spectrum.linearToSrgb(x: number): number
 		if x <= 0 then
 			return 0
@@ -506,27 +474,15 @@ local Spectrum = (function()
 end)()
 
 local Physics = (function()
-	-- Schwarzschild photon optics for a thin accretion disk (units: G = c = M = 1).
-	-- Pure Luau (no Roblox APIs), so it can be unit-tested outside Roblox.
-	--
-	-- For every disk radius r_k ("row") we tabulate the angle Psi that a photon sweeps between the
-	-- observer (at distance D) and the emitter, as a monotonic function of a path parameter q:
-	--   q in [-1, 0]: direct branch, b = bmax_k * (1 - q^2)             (no periapsis between)
-	--   q in [0, Q] : wrapped branch, b = BC + (bmax_k - BC) * exp(-q^2) (passes periapsis first)
-	-- Solving Psi(q) = gamma, 2*pi - gamma and 2*pi + gamma gives the images of order 0, 1 and 2, where
-	-- gamma is the angle between the disk point and the direction to the observer.
 
 	local Physics = {}
 
-	local BC = 3 * math.sqrt(3) -- critical impact parameter (shadow edge)
+	local BC = 3 * math.sqrt(3)
 	Physics.BC = BC
 	Physics.R_ISCO = 6
 
 	local sqrt, exp, log, asin, abs, max = math.sqrt, math.exp, math.log, math.asin, math.abs, math.max
 
-	----------------------------------------------------------------------------------------------------
-	-- Orbit integration (inbound leg from infinity): u'' = 3u^2 - u, u(0) = 0, u'(0) = 1/b
-	----------------------------------------------------------------------------------------------------
 	local H_STEP = 0.01
 
 	local function rk4(u: number, v: number, h: number): (number, number)
@@ -540,7 +496,6 @@ local Physics = (function()
 		return u + h / 6 * (k1u + 2 * k2u + 2 * k3u + k4u), v + h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v)
 	end
 
-	-- Cubic Hermite root: u(s) over one step from (u0, v0) to (u1, v1); returns s in [0, 1] with u(s) = target.
 	local function hermiteRoot(u0: number, v0: number, u1: number, v1: number, h: number, target: number): number
 		local m0, m1 = v0 * h, v1 * h
 		local s = if u1 ~= u0 then (target - u0) / (u1 - u0) else 0.5
@@ -557,8 +512,6 @@ local Physics = (function()
 		return s
 	end
 
-	-- Integrates one inbound orbit. Writes psi at each row crossing into outRow[offset + k] (NaN if not reached).
-	-- uRows must be ascending. Returns psi at periapsis (NaN if captured / not needed).
 	local NAN = 0 / 0
 	local function integrateOrbit(b: number, uRows: { number }, out: { number }, offset: number): number
 		local K = #uRows
@@ -576,7 +529,6 @@ local Physics = (function()
 				k += 1
 			end
 			if vn <= 0 then
-				-- periapsis inside this step: bisect on v
 				local lo, hi = 0, h
 				for _ = 1, 44 do
 					local mid = 0.5 * (lo + hi)
@@ -608,9 +560,6 @@ local Physics = (function()
 		return NAN
 	end
 
-	----------------------------------------------------------------------------------------------------
-	-- Observer term: psi_in(uD; b) = int_0^uD du / sqrt(1/b^2 - u^2 + 2u^3), via x = b*u = sin t
-	----------------------------------------------------------------------------------------------------
 	local GL_X = {
 		-0.9894009349916499, -0.9445750230732326, -0.8656312023878318, -0.7554044083550030,
 		-0.6178762444026438, -0.4580167776572274, -0.2816035507792589, -0.0950125098376374,
@@ -624,7 +573,6 @@ local Physics = (function()
 		0.1246289712555339, 0.0951585116824928, 0.0622535239386479, 0.0271524594117541,
 	}
 
-	-- Periapsis u for b > BC (largest root of 1/b^2 - u^2 + 2u^3 below 1/3), via Newton from 1/b.
 	local function periapsisU(b: number): number
 		local u = 1 / b
 		local ib2 = 1 / (b * b)
@@ -646,7 +594,6 @@ local Physics = (function()
 		end
 		local xD = b * uD
 		if b > BC * 1.0000001 and xD > 0.5 then
-			-- near the turning point: x = xp*sin(t) removes the square-root singularity at periapsis
 			local xp = b * periapsisU(b)
 			local ratio = xD / xp
 			if ratio > 1 then ratio = 1 end
@@ -677,15 +624,10 @@ local Physics = (function()
 	end
 	Physics.psiObserver = psiObserver
 
-	----------------------------------------------------------------------------------------------------
-	-- Tables
-	----------------------------------------------------------------------------------------------------
-
 	local Tables = {}
 	Tables.__index = Tables
 	Physics.Tables = Tables
 
-	-- Creates an (unbuilt) table object. Call :buildStep(timeBudgetSeconds) until it returns true.
 	function Physics.newTables(radii: { number }, nA: number?, nB: number?): PhysicsTables
 		local K = #radii
 		local idx = table.create(K, 0)
@@ -693,7 +635,7 @@ local Physics = (function()
 			idx[k] = k
 		end
 		table.sort(idx, function(a, b)
-			return radii[a] > radii[b] -- ascending u
+			return radii[a] > radii[b]
 		end)
 		local uSorted = table.create(K, 0)
 		for s = 1, K do
@@ -750,7 +692,6 @@ local Physics = (function()
 		end
 	end
 
-	-- Advances the orbit integrations. Returns true when complete.
 	function Tables.buildStep(self: PhysicsTables, budget: number): boolean
 		local t0 = os.clock()
 		local tmp = self._tmp
@@ -795,8 +736,6 @@ local Physics = (function()
 		return self._stage >= 4
 	end
 
-	-- Builds the observer-dependent inverse tables q(Psi) for every row. Cost ~ K * (nA + nB + invN).
-	-- `check` (optional) is called periodically so long-running callers can yield between chunks.
 	function Tables.setObserver(self: PhysicsTables, D: number, check: (() -> ())?)
 		local uD = 1 / D
 		local K, NA, NB = self.K, #self.bA, #self.bB
@@ -821,10 +760,8 @@ local Physics = (function()
 		for k = 1, K do
 			local bmax = self.bmax[k]
 			local n = 0
-			-- b = 0 (radial photon): Psi = 0
 			n += 1
 			qs[n], ps[n] = -1, 0
-			-- direct branch, ascending b -> ascending q
 			for j = 1, NA do
 				local b = self.bA[j]
 				if b < bmax then
@@ -836,10 +773,8 @@ local Physics = (function()
 					end
 				end
 			end
-			-- junction (tangential emission)
 			n += 1
 			qs[n], ps[n] = 0, self.psiJ[k] - psiObserver(bmax, uD)
-			-- wrapped branch: bB descends from bHi toward BC, so q ascends along j
 			for j = 1, NB do
 				local b = self.bB[j]
 				if b > BC and b < bmax then
@@ -852,13 +787,11 @@ local Physics = (function()
 					end
 				end
 			end
-			-- enforce monotonic Psi (guards against round-off at branch joins)
 			for i = 2, n do
 				if ps[i] <= ps[i - 1] then
 					ps[i] = ps[i - 1] + 1e-9
 				end
 			end
-			-- resample q(Psi) on a uniform Psi grid
 			local base = (k - 1) * invN
 			local i = 1
 			for m = 1, invN do
@@ -884,7 +817,6 @@ local Physics = (function()
 		self.D = D
 	end
 
-	-- Impact parameter of the photon reaching row k after sweeping angle psiTarget.
 	function Tables.solveB(self: PhysicsTables, k: number, psiTarget: number): number
 		local invN = self.invN
 		local x = psiTarget / self.invMax * (invN - 1)
@@ -901,10 +833,6 @@ local Physics = (function()
 		return BC + (bmax - BC) * exp(-q * q)
 	end
 
-	----------------------------------------------------------------------------------------------------
-	-- Image angles
-	----------------------------------------------------------------------------------------------------
-	-- Angle of the image (from the hole's direction) seen by the camera for impact parameter b.
 	function Physics.imageAngle(b: number, D: number): number
 		local s = b * sqrt(1 - 2 / D) / D
 		if s > 1 then
@@ -913,15 +841,10 @@ local Physics = (function()
 		return asin(s)
 	end
 
-	-- Shadow edge angle seen from distance D.
 	function Physics.shadowAngle(D: number): number
 		return Physics.imageAngle(BC, D)
 	end
 
-	----------------------------------------------------------------------------------------------------
-	-- Star lensing (escaping rays): total sweep angle from the observer to infinity, Psi_inf(b)
-	----------------------------------------------------------------------------------------------------
-	-- Weak-field deflection for large b (Keeton & Petters series).
 	local function weakDeflection(b: number): number
 		local x = 1 / b
 		return 4 * x + (15 * math.pi / 4) * x * x + (128 / 3) * x * x * x + (3465 * math.pi / 64) * x * x * x * x
@@ -932,9 +855,6 @@ local Physics = (function()
 end)()
 
 local Turbulence = (function()
-	-- Procedural accretion-disk turbulence (emissive mask), periodic in azimuth.
-	-- Rows are disk radii (log-spaced, w in [0,1] -> r = rIn * (rOut/rIn)^w), columns are azimuth phi in [0, 2pi).
-	-- Pure Luau: no Roblox APIs (uses math.noise, which is part of the Luau math library).
 
 	local Turbulence = {}
 
@@ -952,17 +872,15 @@ local Turbulence = (function()
 	local TAU = 2 * math.pi
 	local noise = math.noise
 
-	-- Raw (unnormalised) field value at (phi, s) where s = ln(r/rIn).
 	local function field(phi: number, s: number, p: TurbulenceParams): (number, number)
 		local acc, ridgeAcc, amp, norm = 0, 0, 1, 0
 		local cells = p.azimuthCells
 		local twisted = phi + p.spiral * s
 		local cx, sx = math.cos(twisted), math.sin(twisted)
 		for o = 0, p.octaves - 1 do
-			-- sample 3-D Perlin noise on a cylinder: periodic in phi
-			local radius = cells / TAU -- circumference in noise units = cells
+			local radius = cells / TAU
 			local z = s * cells * p.anisotropy / TAU + o * 31.7 + p.seed * 7.13
-			local n = noise(cx * radius + o * 13.1, sx * radius - o * 5.3, z) -- ~[-0.7, 0.7]
+			local n = noise(cx * radius + o * 13.1, sx * radius - o * 5.3, z)
 			acc += amp * n
 			ridgeAcc += amp * (1 - math.abs(n) * 2.2)
 			norm += amp
@@ -972,8 +890,6 @@ local Turbulence = (function()
 		return acc / norm, ridgeAcc / norm
 	end
 
-	-- Fill rows [rowStart, rowEnd] (1-based inclusive) of a float array field values (pre-normalisation).
-	-- out[(row-1)*W + col] = blended raw value. Returns nothing; normalisation happens in finalize().
 	function Turbulence.fillRaw(out: { number }, W: number, H: number, lnSpan: number, p: TurbulenceParams, rowStart: number, rowEnd: number)
 		for row = rowStart, rowEnd do
 			local w = if H > 1 then (row - 1) / (H - 1) else 0
@@ -987,10 +903,8 @@ local Turbulence = (function()
 		end
 	end
 
-	-- Normalise raw values to the [1-contrast, 1] range using robust percentiles; returns u8 buffer (W*H).
 	function Turbulence.finalize(raw: { number }, W: number, H: number, p: TurbulenceParams, check: (() -> ())?): buffer
 		local n = W * H
-		-- robust range via histogram of a sample
 		local sorted: { number } = {}
 		local step = math.max(1, n // 8192)
 		for i = 1, n, step do
@@ -1011,7 +925,7 @@ local Turbulence = (function()
 		for i = 1, n do
 			local t = (raw[i] - lo) * inv
 			if t < 0 then t = 0 elseif t > 1 then t = 1 end
-			t = t * t * (3 - 2 * t) -- smoothstep: softer extremes
+			t = t * t * (3 - 2 * t)
 			local v = (1 - c) + c * t
 			buffer.writeu8(out, i - 1, math.floor(v * 255 + 0.5))
 			if check and i % 4096 == 0 then
@@ -1021,8 +935,6 @@ local Turbulence = (function()
 		return out
 	end
 
-	-- Builds one phase variant (RGBA8, value in R=G=B, A=255) of a u8 base of size W x Hb:
-	-- the base sampled at column (c + q/Q) with linear interpolation (wrapping).
 	function Turbulence.buildPhase(base: buffer, W: number, Hb: number, q: number, Q: number, check: (() -> ())?): buffer
 		do
 			local f = q / Q
@@ -1049,8 +961,6 @@ local Turbulence = (function()
 		end
 	end
 
-	-- Composes one animated mask frame into dst (RGBA8, W x H).
-	-- For destination row y (0-based): dst[c] = Base[rowSrc[y+1]](c + rowShift[y+1]) (shift in texels, any real).
 	function Turbulence.compose(dst: buffer, phases: { buffer }, W: number, H: number, rowSrc: { number }, rowShift: { number })
 		local Q = #phases
 		local rowBytes = W * 4
@@ -1078,21 +988,6 @@ local Turbulence = (function()
 end)()
 
 local DiskModel = (function()
-	-- Geometry and colour of the lensed accretion disk. Pure Luau, no Roblox APIs.
-	--
-	-- Three image sheets are solved per view: order 0 (direct image), order 1 (light that went once
-	-- around the hole) and order 2 (the thin photon ring). Each sheet is a polar grid of rows (disk
-	-- radii, log spaced) x columns (azimuth measured from the near side, increasing in the direction
-	-- of rotation). Vertex positions are image positions, in units of M, on the plane through the hole
-	-- facing the camera (x: receding side, y: towards the disk normal).
-	--
-	-- Texture layout, shared by the colour atlas and the emissive mask. Each image has two halves of
-	-- 128 rows (top: layer A, bottom: layer B). Inside a half:
-	--   rows   0..83  sheet 0 (84 rows), rows  84..87 padding (copies of row 83)
-	--   rows  88..117 sheet 1 (30 rows), rows 118..121 padding (copies of row 117)
-	--   rows 122..127 sheet 2 (6 rows)
-	-- Texel row m of a sheet region with R rows represents w = m / (R - 1), r = rIn * (rOut / rIn)^w.
-	-- Columns represent phi = 2*pi*(c + 0.5) / width.
 	local Physics = Physics
 	local Spectrum = Spectrum
 
@@ -1118,7 +1013,6 @@ local DiskModel = (function()
 	local TEX_ROWS = { 84, 30, 6 }
 	local TEX_OFFSET = { 0, 88, 122 }
 
-	-- linear [0,1] -> sRGB byte lookup (4096 entries)
 	local SRGB_LUT = table.create(4097, 0)
 	for i = 0, 4096 do
 		SRGB_LUT[i + 1] = math.floor(Spectrum.linearToSrgb(i / 4096) * 255 + 0.5)
@@ -1136,7 +1030,6 @@ local DiskModel = (function()
 		return self.rIn * (self.rOut / self.rIn) ^ w
 	end
 
-	-- `layoutOnly` skips the orbit tables (enough for topology / texture coordinates).
 	function DiskModel.new(rOut: number, layoutOnly: boolean?): DiskModelState
 		local self = {
 			rIn = Physics.R_ISCO,
@@ -1168,7 +1061,6 @@ local DiskModel = (function()
 		}
 		setmetatable(self :: any, DiskModel)
 		local model = self :: DiskModelState
-		-- union of row radii across sheets
 		local radii: { number } = {}
 		local lookup: { [number]: number } = {}
 		for s = 1, 3 do
@@ -1198,13 +1090,10 @@ local DiskModel = (function()
 		return model
 	end
 
-	-- Texture v coordinate of sheet s at radial parameter w, in half 0 (layer A) or 1 (layer B).
 	function DiskModel.vOfW(self: DiskModelState, s: number, w: number, half: number): number
 		return (half * HALF + self.texOffset[s] + 0.5 + w * (self.texRows[s] - 1)) / self.texH
 	end
 
-	-- Sheet, local texel row and radial parameter represented by a row of one half (padding rows
-	-- repeat the last row of the sheet above them).
 	local function rowInfo(row: number): (number, number, number)
 		for s = 3, 1, -1 do
 			if row >= TEX_OFFSET[s] then
@@ -1216,14 +1105,8 @@ local DiskModel = (function()
 	end
 
 	local COL_LOOKUP = 2048
-	local COL_WEIGHT = 0.9 -- share of columns spread uniformly in azimuth (the rest follow the image angle)
+	local COL_WEIGHT = 0.9
 
-	-- Column azimuths for a view. Near edge-on the image angle of a disk point, theta(phi), changes
-	-- almost entirely within a narrow azimuth range around the near and far sides (that is where the
-	-- lifted far side wraps over the shadow), so uniform azimuth steps would draw that arc as a coarse
-	-- polygon. Columns are placed at equal steps of s(phi) = integral sqrt(theta'(phi)^2 + c^2) dphi,
-	-- with theta'(phi) = |cos i| / (sin^2 phi + cos^2 i cos^2 phi): uniform when face-on, image-angle
-	-- driven when edge-on.
 	function DiskModel.columnAzimuths(nPhi: number, cosInc: number): ({ number }, { number })
 		local A = max(abs(cosInc), 1e-4)
 		local N = COL_LOOKUP
@@ -1237,7 +1120,6 @@ local DiskModel = (function()
 		local h = TAU / N
 		local prev = speed(0)
 		for k = 1, N do
-			-- midpoint-refined trapezoid: the integrand is sharply peaked near phi = 0 and pi
 			local mid = speed((k - 0.5) * h)
 			local cur = speed(k * h)
 			acc += h * (prev + 4 * mid + cur) / 6
@@ -1256,7 +1138,6 @@ local DiskModel = (function()
 			colPhi[j + 1] = ((k - 1) + clamp01(f)) * h
 		end
 		colPhi[1], colPhi[nPhi + 1] = 0, TAU
-		-- inverse: fractional column index for uniformly spaced phi
 		local lookup = table.create(N + 1, 0)
 		local j = 1
 		for m = 0, N do
@@ -1272,7 +1153,6 @@ local DiskModel = (function()
 	end
 	local columnAzimuths = DiskModel.columnAzimuths
 
-	-- Builds the orbit tables; `check` may yield.
 	function DiskModel.build(self: DiskModelState, check: (() -> ())?)
 		local chk = check or noCheck
 		while not self.tables:buildStep(0.0015) do
@@ -1280,17 +1160,12 @@ local DiskModel = (function()
 		end
 	end
 
-	-- Solves all three sheets for a view: inclination `inc` (radians, 0..pi, angle between the disk
-	-- normal and the direction to the camera) and camera distance `D` (units of M). `check` may yield.
-	-- `columns` (optional, {colPhi, lookup}) reuses a column layout instead of the one for `inc`.
-	-- Results are written in place; geometryValid is false while a solve is running.
 	function DiskModel.solveGeometry(self: DiskModelState, inc: number, D: number, check: (() -> ())?, columns: { any }?)
 		local chk = check or noCheck
 		self.geometryValid = false
 		if abs(D - self.tables.D) > 1e-9 then
 			self.tables:setObserver(D, chk)
 		end
-		-- stay away from the exactly face-on / edge-on singular directions
 		if inc < 1e-3 then inc = 1e-3 end
 		if inc > math.pi - 1e-3 then inc = math.pi - 1e-3 end
 		if abs(inc - math.pi / 2) < 5e-4 then
@@ -1302,7 +1177,6 @@ local DiskModel = (function()
 		local nPhi = self.nPhi
 		local cols = nPhi + 1
 		local tabs = self.tables
-		-- per column constants
 		local colPhi: { number }, colLookup: { number }
 		if columns then
 			colPhi, colLookup = columns[1], columns[2]
@@ -1368,15 +1242,6 @@ local DiskModel = (function()
 		return x * x * (3 - 2 * x)
 	end
 
-	-- Shades the colour atlas (one half) for the last solved view. Colours are linear radiance divided
-	-- by the peak, sRGB encoded; `peak` is the emissive strength that restores the linear values.
-	-- `exposure` scales radiance before normalisation. Successive calls alternate between two output
-	-- buffers, so the atlas returned by the previous call stays valid while this one is computed.
-	--
-	-- Emission: a power-law emissivity (r / rIn)^-q with a short taper at the inner edge, where the gas
-	-- plunges into the hole and becomes optically thin (so that edge is transparent, not a dark rim).
-	-- Colour: blackbody at T(r), shifted by g_eff = g0 (g / g0)^doppler, where g is the full
-	-- gravitational + Doppler shift of each image point; observed intensity scales with g_eff^4.
 	function DiskModel.shade(self: DiskModelState, sh: DiskShading, exposure: number, check: (() -> ())?): DiskAtlas
 		local chk = check or noCheck
 		local inc, D = self.inc, self.D
@@ -1396,7 +1261,6 @@ local DiskModel = (function()
 		local lookup = self.colLookup
 		local nPhi = self.nPhi
 		local cols = nPhi + 1
-		-- fractional column of every uniform azimuth sample (the same for all rows)
 		local colJ0 = table.create(W, 0)
 		local colF = table.create(W, 0)
 		for c = 0, W - 1 do
@@ -1428,7 +1292,6 @@ local DiskModel = (function()
 				table.insert(alphaRows, row)
 			end
 			local dop = sh.doppler
-			-- bilinear samples of the solved impact parameter and image-plane direction
 			local kf = w * (K - 1)
 			local k0 = kf // 1
 			if k0 >= K - 1 then k0 = K - 2 end
@@ -1464,12 +1327,9 @@ local DiskModel = (function()
 				chk()
 			end
 		end
-		-- The secondary image is a strongly compressed copy of the disk: near edge-on its upper arc is
-		-- far thinner than a pixel, where the sharp radial profile of the inner edge would alias into
-		-- dashes. Pre-filter that sheet radially (sigma = 1.5 texel rows) so a thin arc stays continuous.
 		do
 			local first, count = TEX_OFFSET[2], TEX_ROWS[2]
-			local kernel = { 0.0545, 0.2442, 0.4026, 0.2442, 0.0545 } -- gaussian, sigma ~1
+			local kernel = { 0.0545, 0.2442, 0.4026, 0.2442, 0.0545 }
 			local blurred = self.blurScratch or table.create(count * W * 4, 0)
 			self.blurScratch = blurred
 			for pass = 1, 2 do
@@ -1500,7 +1360,6 @@ local DiskModel = (function()
 				chk()
 				local _ = pass
 			end
-			-- padding rows repeat the sheet's last row
 			for m = count, count + 3 do
 				for c = 0, W - 1 do
 					local src = (first + count - 1) * W + c
@@ -1541,10 +1400,6 @@ local DiskModel = (function()
 		}
 	end
 
-	-- Writes the full two-half atlas (atlasW x texH, RGBA8) for crossfade weight wB of layer B.
-	-- Layer B (bottom half) is drawn over layer A with part opacity wB; layer A's effective opacity in
-	-- rows below full opacity is alpha (1 - wB) / (1 - alpha wB), so the pair composites exactly to
-	-- opacity alpha with colour (1 - wB) A + wB B.
 	function DiskModel.writeAtlas(atlas: DiskAtlas, dst: buffer, wB: number, kA: number)
 		local halfBytes = atlas.width * HALF * 4
 		buffer.copy(dst, 0, atlas.bytes, 0, halfBytes)
@@ -1552,9 +1407,6 @@ local DiskModel = (function()
 		DiskModel.writeAtlasAlphaA(atlas, dst, wB, kA)
 	end
 
-	-- Rewrites only layer A's opacity in the rows that are not fully opaque (cheap; call when wB changes).
-	-- The direct image's layer A is drawn as two identical passes, so its rows need a texture opacity a
-	-- with 1 - (1 - kA a)^2 equal to the target; the other sheets are single passes (kA a = target).
 	function DiskModel.writeAtlasAlphaA(atlas: DiskAtlas, dst: buffer, wB: number, kA: number)
 		local W = atlas.width
 		local alpha = atlas.alpha
@@ -1578,9 +1430,6 @@ local DiskModel = (function()
 		end
 	end
 
-	-- Static topology of sheet s: UVs for the given half and triangle index triples (1-based vertex
-	-- indices; vertex index = (k-1)*(nPhi+1) + j + 1). Winding is counter-clockwise for a non-mirrored
-	-- image (sheet 0 seen from above the disk).
 	function DiskModel.topology(self: DiskModelState, s: number, half: number): ({ number }, { number }, { number })
 		local K = self.sheetRows[s]
 		local nPhi = self.nPhi
@@ -1610,8 +1459,6 @@ local DiskModel = (function()
 		return us, vs, tris
 	end
 
-	-- Per row of the full two-half mask: base turbulence row (0-based, base has `baseRows` rows
-	-- spanning w = 0..1) and angular speed factor (rIn / r)^1.5 (omega(row) = omegaInner * factor).
 	function DiskModel.maskRowInfo(self: DiskModelState, baseRows: number): ({ number }, { number })
 		local src = table.create(self.texH, 0)
 		local spd = table.create(self.texH, 0)
@@ -1628,12 +1475,6 @@ local DiskModel = (function()
 end)()
 
 local Lensing = (function()
-	-- Gravitational lensing of point sources at infinity (stars) for an observer at distance D (units of M).
-	-- A ray leaving the camera at angle theta from the hole's direction has impact parameter
-	-- b = D*sin(theta)/sqrt(1-2/D) and escapes after sweeping Psi_inf(b) = 2*psi_p(b) - psi_D(b).
-	-- Defining B(theta) = pi - Psi_inf, a star at angle beta from the hole appears at
-	--   primary image:   B(theta1) =  beta  (same side as the star)
-	--   secondary image: B(theta2) = -beta  (opposite side, hugging the shadow)
 	local Physics = Physics
 
 	local Lensing = {}
@@ -1642,8 +1483,6 @@ local Lensing = (function()
 	local BC = Physics.BC
 	local sqrt, asin, sin = math.sqrt, math.asin, math.sin
 
-	-- Builds the lens map from orbit tables (which must be built). Samples cover theta from just above the
-	-- shadow edge out to ~89 degrees; beyond that the weak-field series is used.
 	function Lensing.new(tables: PhysicsTables, D: number, check: (() -> ())?): Lens
 		local uD = 1 / D
 		local lapse = sqrt(1 - 2 * uD)
@@ -1661,7 +1500,6 @@ local Lensing = (function()
 				check()
 			end
 		end
-		-- strong field: B grid (descending b -> sort later)
 		for j = #tables.bB, 1, -1 do
 			local b = tables.bB[j]
 			local pp = tables.psipB[j]
@@ -1677,7 +1515,6 @@ local Lensing = (function()
 				push(b, pp)
 			end
 		end
-		-- weak field extension up to ~89 degrees
 		local bLimit = 0.9998 * D / lapse
 		local b = bHi * 1.05
 		while b < bLimit do
@@ -1686,7 +1523,6 @@ local Lensing = (function()
 			b *= 1.04
 		end
 		push(bLimit, 0.5 * (math.pi + Physics.weakDeflection(bLimit)))
-		-- sort by theta (insertion order is nearly sorted but merge B and A grids)
 		local idx = table.create(#th, 0)
 		for i = 1, #th do
 			idx[i] = i
@@ -1697,7 +1533,6 @@ local Lensing = (function()
 		local th2, bb2 = table.create(#th, 0), table.create(#th, 0)
 		local n = 0
 		for _, i in idx do
-			-- keep strictly increasing B (drop round-off inversions)
 			if n == 0 or (th[i] > th2[n] and bb[i] > bb2[n]) then
 				n += 1
 				th2[n] = th[i]
@@ -1715,14 +1550,12 @@ local Lensing = (function()
 		return (setmetatable(self, Lensing) :: any) :: Lens
 	end
 
-	-- Inverse: theta for a given B value (binary search). Returns theta and dtheta/dB.
 	local function invert(self: Lens, target: number): (number, number)
 		local th, bb, n = self.th, self.bb, self.n
 		if target <= bb[1] then
 			return th[1], (th[2] - th[1]) / (bb[2] - bb[1])
 		end
 		if target >= bb[n] then
-			-- beyond the table: weak field theta - delta(theta) = beta, solve by fixed point
 			local theta = target
 			for _ = 1, 4 do
 				local b = self.D * sin(theta) / sqrt(1 - 2 / self.D)
@@ -1740,7 +1573,6 @@ local Lensing = (function()
 		return th[lo] + t * (th[hi] - th[lo]), slope
 	end
 
-	-- Builds the uniform beta grid used for per-star lookups. `check` may yield.
 	function Lensing.buildGrid(tables: PhysicsTables, D: number, N: number, check: (() -> ())?): LensGrid
 		local lens = Lensing.new(tables, D, check)
 		local dBeta = math.pi / N
@@ -1768,14 +1600,10 @@ local Lensing = (function()
 end)()
 
 local StarCatalog = (function()
-	-- Deterministic procedural star catalog (same stars for every player and every session).
-	-- Directions are unit vectors in world space. A fraction of stars is concentrated along a tilted
-	-- great circle (a faint galactic band) so the sky does not look uniformly random.
 	local Spectrum = Spectrum
 
 	local StarCatalog = {}
 
-	-- xorshift32 PRNG -> [0, 1)
 	local function makeRng(seed: number): () -> number
 		local state = bit32.bxor(math.floor(seed) % 4294967296, 0x9E3779B9)
 		if state == 0 then
@@ -1795,7 +1623,6 @@ local StarCatalog = (function()
 		return math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2)
 	end
 
-	-- Magnitudes run from -1 to `magLimit` with counts growing like 10^(0.35 m); lum = 10^(-0.4 (m + 1)).
 	function StarCatalog.generate(count: number, seed: number, magLimit: number, check: (() -> ())?): StarCatalogData
 		local rng = makeRng(seed)
 		local cat: StarCatalogData = {
@@ -1808,11 +1635,9 @@ local StarCatalog = (function()
 			g = table.create(count, 0),
 			b = table.create(count, 0),
 		}
-		-- galactic band: normal tilted ~60 degrees from world up
 		local nx, ny, nz = 0.35, 0.5, 0.79
 		local nl = math.sqrt(nx * nx + ny * ny + nz * nz)
 		nx, ny, nz = nx / nl, ny / nl, nz / nl
-		-- orthonormal basis (ax, ay) spanning the band plane
 		local ax, ay, az = 0.0, nz, -ny
 		local al = math.sqrt(ax * ax + ay * ay + az * az)
 		ax, ay, az = ax / al, ay / al, az / al
@@ -1833,12 +1658,10 @@ local StarCatalog = (function()
 				x, y = s * math.cos(t), s * math.sin(t)
 			end
 			cat.x[i], cat.y[i], cat.z[i] = x, y, z
-			-- magnitudes: cumulative count ~ 10^(0.35 m) between m = -1 and magLimit
 			local u = rng()
 			local lo, hi = 10 ^ (0.35 * -1), 10 ^ (0.35 * magLimit)
 			local m = math.log10(lo + u * (hi - lo)) / 0.35
 			cat.lum[i] = 10 ^ (-0.4 * (m + 1))
-			-- colour temperature: mostly sun-like, a few cool and hot stars
 			local tsel = rng()
 			local T
 			if tsel < 0.12 then
@@ -1849,7 +1672,6 @@ local StarCatalog = (function()
 				T = 8000 + 5000 * rng()
 			end
 			local cr, cg, cb = Spectrum.blackbody(T)
-			-- stars read mostly white; keep only a subtle tint
 			local sat = 0.35
 			cat.r[i] = 1 - sat + sat * cr
 			cat.g[i] = 1 - sat + sat * cg
@@ -1865,11 +1687,6 @@ local StarCatalog = (function()
 end)()
 
 local Sky = (function()
-	-- Lensed starfield. A fixed procedural star catalog is drawn as small soft dots in one
-	-- screen-sized BillboardGui placed far behind the scene, so world geometry and the black hole
-	-- occlude it normally. Every frame the stars in view are re-projected through the lens map of the
-	-- dominant black hole: the primary image is pushed away from the hole and brightened, and a faint
-	-- secondary image appears on the opposite side, hugging the shadow.
 	local AssetService = game:GetService("AssetService")
 	local Lighting = game:GetService("Lighting")
 
@@ -1881,19 +1698,15 @@ local Sky = (function()
 	local sqrt, acos, sin, cos, floor, abs, max, min, log10 =
 		math.sqrt, math.acos, math.sin, math.cos, math.floor, math.abs, math.max, math.min, math.log10
 
-	local BUCKET_GRID = 8 -- cells per cube face edge
-	local MU_CAP = 40 -- display cap on lensing magnification
-	local MAG_LIMIT = 8.5 -- faintest catalog star (only shown when lensing magnifies it)
-	local MAG_SHOWN = 7.2 -- faintest star shown without magnification
-	local FLUX_MIN = 10 ^ (-0.4 * (MAG_SHOWN + 1)) -- catalog brightness units (magnitude -1 = 1)
-	-- Cached lensed directions are refreshed per sensitivity class: the image of a star at angle beta
-	-- from the hole moves by roughly (thetaE / beta)^2 times a change of the hole's direction, so stars
-	-- far from the hole tolerate much larger lens changes before their image moves by a pixel.
-	local CLASS_EDGE = { 1.5, 4 } -- class boundaries in Einstein radii
+	local BUCKET_GRID = 8
+	local MU_CAP = 40
+	local MAG_LIMIT = 8.5
+	local MAG_SHOWN = 7.2
+	local FLUX_MIN = 10 ^ (-0.4 * (MAG_SHOWN + 1))
+	local CLASS_EDGE = { 1.5, 4 }
 	local EPS_ANGLE = { math.rad(0.004), math.rad(0.05), math.rad(0.5) }
 	local EPS_DIST = { 5e-4, 5e-3, 5e-2 }
 
-	-- Soft round dot used for every star (16 x 16, white with a gaussian alpha falloff).
 	local function makeDot(): EditableImage?
 		local ok, img = pcall(function()
 			return AssetService:CreateEditableImage({ Size = Vector2.new(16, 16) })
@@ -1907,7 +1720,6 @@ local Sky = (function()
 				local dx, dy = x - 7.5, y - 7.5
 				local r2 = dx * dx + dy * dy
 				local a = math.exp(-r2 / (2 * 2.9 * 2.9))
-				-- slightly wider skirt so bright stars read as points with a little glare
 				a = 0.86 * a + 0.14 * math.exp(-r2 / (2 * 5.5 * 5.5))
 				if r2 > 7.9 * 7.9 then
 					a = 0
@@ -1929,7 +1741,6 @@ local Sky = (function()
 		return img
 	end
 
-	-- Cube-map cell of a unit direction: returns a 1-based bucket index.
 	local function bucketOf(x: number, y: number, z: number): number
 		local ax, ay, az = abs(x), abs(y), abs(z)
 		local face, u, v
@@ -1948,7 +1759,6 @@ local Sky = (function()
 		return face * BUCKET_GRID * BUCKET_GRID + iv * BUCKET_GRID + iu + 1
 	end
 
-	-- Builds the catalog and its culling buckets (run inside a job; `check` may yield).
 	local function buildCatalog(self: SkyState, check: () -> ())
 		local catalog = StarCatalog.generate(self.config.starCount, 20251, MAG_LIMIT, check)
 		local nb = 6 * BUCKET_GRID * BUCKET_GRID
@@ -1960,7 +1770,6 @@ local Sky = (function()
 			local b = bucketOf(catalog.x[i], catalog.y[i], catalog.z[i])
 			table.insert(bucketStars[b], i)
 		end
-		-- brightest first, so the per-frame loop can stop at the first star too faint to show
 		local lum = catalog.lum
 		for b = 1, nb do
 			table.sort(bucketStars[b], function(i, j)
@@ -2003,7 +1812,6 @@ local Sky = (function()
 		self.ready = true
 	end
 
-	-- Creates the starfield objects; the catalog is built by `job` (resume it until `ready`).
 	function Sky.new(config: SkyConfig, parentFolder: Instance, playerGui: Instance, check: () -> ()): SkyState?
 		local dot = makeDot()
 		if dot == nil then
@@ -2081,7 +1889,6 @@ local Sky = (function()
 			destroyed = false,
 		}
 		setmetatable(self :: any, Sky)
-		-- if the PlayerGui (or the starfield itself) is destroyed from outside, clean up and restore the sky
 		self.guiGone = gui.Destroying:Connect(function()
 			Sky.destroy(self)
 		end)
@@ -2098,7 +1905,7 @@ local Sky = (function()
 		return self
 	end
 
-	local FADE_IN = 0.8 -- seconds
+	local FADE_IN = 0.8
 
 	local function newLabel(self: SkyState): number
 		local label = Instance.new("ImageLabel")
@@ -2122,7 +1929,6 @@ local Sky = (function()
 		return n
 	end
 
-	-- Draws one star image at viewport position (x, y) with catalog-brightness flux f.
 	local function drawImage(self: SkyState, key: number, star: number, x: number, y: number, f: number)
 		local li = self.keyLabel[key]
 		local fresh = false
@@ -2134,7 +1940,6 @@ local Sky = (function()
 				free[n] = nil
 			elseif #self.labels < self.config.maxLabels then
 				if self.createdThisFrame >= 160 then
-					-- creating labels is the expensive part; spread a cold start over a few frames
 					self.labelsDeferred = true
 					return
 				end
@@ -2164,9 +1969,7 @@ local Sky = (function()
 			return
 		end
 		self.labelFlux[idx] = f
-		-- brightness -> apparent size and opacity (log response, like a camera exposure); images fade in
-		-- from the display limit so magnified faint stars appear smoothly near the Einstein ring
-		local lf = log10(f / FLUX_MIN) -- 0 at the display limit, ~3.3 for the brightest catalog star
+		local lf = log10(f / FLUX_MIN)
 		local size = 1.9 + 0.4 * max(lf, 0) + 1.5 * max(lf - 3.3, 0)
 		size = floor(min(size, 9) * 4 + 0.5) / 4
 		local alpha = math.clamp(0.14 + 0.86 * lf / 3.3, 0, 1)
@@ -2190,7 +1993,6 @@ local Sky = (function()
 		end
 	end
 
-	-- Per-frame update. `lens` is the dominant black hole (nil: no lensing).
 	function Sky.update(self: SkyState, camera: Camera, lens: SkyLens?)
 		if self.destroyed or not self.ready then
 			return
@@ -2207,7 +2009,6 @@ local Sky = (function()
 		local camCF = camera.CFrame
 		local fovY = math.rad(camera.FieldOfView)
 		local camPos = camCF.Position
-		-- the starfield plane sits along the view axis, beyond everything that matters
 		local dist = self.config.minDistance
 		if lens then
 			dist = max(dist, lens.farDistance)
@@ -2219,7 +2020,6 @@ local Sky = (function()
 			self.gui.Size = UDim2.fromOffset(viewport.X, viewport.Y)
 			self.lastSignature = ""
 		end
-		-- skip the star pass when nothing that affects it has changed
 		local sig: string
 		if lens then
 			local p = lens.position
@@ -2242,7 +2042,7 @@ local Sky = (function()
 		end
 		if fading then
 			for k = 1, #self.labels do
-				self.labelFlux[k] = -1 -- re-evaluate opacity while fading in
+				self.labelFlux[k] = -1
 			end
 		end
 		self.lastSignature = sig
@@ -2259,7 +2059,6 @@ local Sky = (function()
 		local ux, uy, uz = up.X, up.Y, up.Z
 		local lx, ly, lz = look.X, look.Y, look.Z
 		local margin = 12
-		-- half-diagonal field of view (radians) plus a margin for star sizes
 		local halfDiag = math.atan(sqrt(cx * cx + cy * cy) / focal) + 0.02
 
 		local cat = self.catalog
@@ -2267,7 +2066,6 @@ local Sky = (function()
 		local bright = self.config.starBrightness
 		local starCount = cat.count
 
-		-- lens parameters
 		local lensing = false
 		local ox, oy, oz = 0, 0, 1
 		local th1: { number }, th2: { number } = {}, {}
@@ -2284,13 +2082,10 @@ local Sky = (function()
 				ox, oy, oz = O.X, O.Y, O.Z
 				local g = lens.grid
 				th1, th2, dBeta, gridN = g.th1, g.th2, g.dBeta, g.N
-				-- secondary images are drawn for stars within beta2Max of the hole
 				beta2Max = math.rad(60)
 				einstein = g.th1[1]
 				local c = math.clamp(ox * lx + oy * ly + oz * lz, -1, 1)
 				holeInView = acos(c) - einstein < halfDiag
-				-- cache epochs: invalidate cached image directions when the lens moved enough (a rebuilt
-				-- grid for a slightly different distance only matters through the distance tolerance)
 				local firstGrid = self.refGrid == nil
 				self.refGrid = g
 				for k = 1, 3 do
@@ -2316,7 +2111,6 @@ local Sky = (function()
 			return px, py, true
 		end
 
-		-- magnification of the primary / secondary image at beta (grid lookup)
 		local function mu1At(beta: number): number
 			local sb = sin(beta)
 			if sb < 1e-4 then
@@ -2367,7 +2161,7 @@ local Sky = (function()
 				local betaC = acos(math.clamp(cxb * ox + cyb * oy + czb * oz, -1, 1))
 				local betaMin = max(betaC - rb, 0)
 				local jg = min(floor(betaMin / dBeta), gridN)
-				local deflect = max(th1[jg + 1] - jg * dBeta, 0) -- largest at the smallest beta
+				local deflect = max(th1[jg + 1] - jg * dBeta, 0)
 				local primary = gamma - rb - deflect < halfDiag
 				local secondary = holeInView and betaMin < beta2Max
 				if primary or secondary then
@@ -2385,7 +2179,6 @@ local Sky = (function()
 							break
 						end
 						if cacheCode[i] ~= code then
-							-- lens this star: primary image pushed away from the hole, secondary opposite
 							cacheCode[i] = code
 							local sx, sy, sz = X[i], Y[i], Z[i]
 							local cb = math.clamp(sx * ox + sy * oy + sz * oz, -1, 1)
@@ -2393,7 +2186,6 @@ local Sky = (function()
 							local ex, ey, ez = sx - cb * ox, sy - cb * oy, sz - cb * oz
 							local sb = sqrt(ex * ex + ey * ey + ez * ez)
 							if sb < 1e-7 then
-								-- exactly behind the hole: any perpendicular (Einstein ring)
 								ex, ey, ez = oy, -ox, 0
 								local l2 = sqrt(ex * ex + ey * ey)
 								if l2 < 1e-6 then
@@ -2446,7 +2238,6 @@ local Sky = (function()
 				end
 			end
 		end
-		-- release labels not used this frame
 		local visible = 0
 		local keyLabel = self.keyLabel
 		local labelFrame, labelKey, labels, free = self.labelFrame, self.labelKey, self.labels, self.freeLabels
@@ -2466,11 +2257,10 @@ local Sky = (function()
 		end
 		self.visibleCount = visible
 		if self.labelsDeferred then
-			self.lastSignature = "" -- finish the cold start next frame even if nothing moves
+			self.lastSignature = ""
 		end
 	end
 
-	-- Hides the starfield until the next update (which fades it in again).
 	function Sky.hide(self: SkyState)
 		if not self.destroyed and self.shownAt ~= nil then
 			self.shownAt = nil
@@ -2507,18 +2297,6 @@ local Sky = (function()
 end)()
 
 local Renderer = (function()
-	-- Draws one black hole model: the shadow, and the three lensed images of the accretion disk.
-	--
-	-- Every image sheet is an EditableMesh whose vertices are the lensed image positions (solved by
-	-- DiskModel for the current view) on a plane through the hole that faces the camera. Colour comes
-	-- from a small atlas (Doppler- and gravitationally-shifted blackbody colour per radius and
-	-- azimuth); the fine turbulent structure comes from an emissive mask that is re-composed every
-	-- frame from row shifts, so each radius orbits at its own Keplerian speed.
-	--
-	-- Differential rotation winds any fixed pattern into rings over time. To bound the shear, every
-	-- sheet is drawn twice (layers A and B) with patterns that restart in turn while invisible, and the
-	-- two are crossfaded (a flow-map crossfade). Layer B is drawn over A with part opacity wB; layer A's
-	-- opacity in the soft outer edge is corrected per texel so the pair always composites exactly.
 	local AssetService = game:GetService("AssetService")
 
 	local Physics = Physics
@@ -2534,29 +2312,26 @@ local Renderer = (function()
 		math.sqrt, math.sin, math.cos, math.acos, math.atan2, math.max, math.min, math.abs, math.floor, math.clamp
 
 	local MASK_W = 1024
-	local BASE_ROWS = 84 -- turbulence base rows (sheet 0 texture rows)
-	local FLAT_ROW = BASE_ROWS -- extra base row with a constant value, used by the photon ring
-	local FLAT_VALUE = 0.82 -- mean of the turbulence mask
-	local PHASES = 4 -- sub-texel phase variants of the turbulence base
-	local EXPOSURE = 3.5 -- radiance scale of the atlas (1 = emitted brightness at the inner edge)
-	local LAYER_A_OPACITY = 0.98 -- part opacity of layer A (Transparency 0.02 enables smooth blending)
-	local CROSSFADE = 0.35 -- layer crossfade half period, in inner-edge orbits
-	local RESET_DIP = 0.03 -- layer A fades out completely within this many orbits of its pattern restart
-	local R_REF = 10 -- radius (M) whose rotation the restarted patterns are aligned to
-	local VIEW_INC_EPS = math.rad(0.12) -- re-solve when the inclination drifts by this much
-	local VIEW_DIST_EPS = 0.004 -- ... or the distance by this fraction
-	local ATLAS_REUSE_INC = math.rad(0.6) -- small view changes keep the colour atlas (Doppler pattern)
+	local BASE_ROWS = 84
+	local FLAT_ROW = BASE_ROWS
+	local FLAT_VALUE = 0.82
+	local PHASES = 4
+	local EXPOSURE = 3.5
+	local LAYER_A_OPACITY = 0.98
+	local CROSSFADE = 0.35
+	local RESET_DIP = 0.03
+	local R_REF = 10
+	local VIEW_INC_EPS = math.rad(0.12)
+	local VIEW_DIST_EPS = 0.004
+	local ATLAS_REUSE_INC = math.rad(0.6)
 	local ATLAS_REUSE_DIST = 0.02
-	local MAX_LEAD = math.rad(2.5) -- largest inclination extrapolation over one solve
-	local MAX_BRIDGE = math.rad(4) -- largest inclination change bridged between solves
-	local FADE_IN = 0.8 -- seconds
-	local S2_MIN_PX = 2.2 -- the photon ring is widened towards this many pixels (flux preserved)...
-	local S2_MAX_EXPAND = 3 -- ...by at most this factor (beyond that it is simply faint, as it should be)
-	local SIZE_LIMIT = 2040 -- studs (parts are limited to 2048 per axis)
+	local MAX_LEAD = math.rad(2.5)
+	local MAX_BRIDGE = math.rad(4)
+	local FADE_IN = 0.8
+	local S2_MIN_PX = 2.2
+	local S2_MAX_EXPAND = 3
+	local SIZE_LIMIT = 2040
 
-	----------------------------------------------------------------------------------------------------
-	-- Shared turbulence (built once, used by every black hole)
-	----------------------------------------------------------------------------------------------------
 	function Renderer.newTurbulence(check: () -> ()): TurbulenceShared
 		local shared: TurbulenceShared = { ready = false, phases = {}, job = nil }
 		shared.job = coroutine.create(function()
@@ -2568,7 +2343,6 @@ local Renderer = (function()
 				check()
 			end
 			local base = Turbulence.finalize(raw, MASK_W, BASE_ROWS, p, check)
-			-- append a flat row: the photon ring is only a pixel wide, where turbulence would read as dots
 			local withFlat = buffer.create(MASK_W * (BASE_ROWS + 1))
 			buffer.copy(withFlat, 0, base, 0, MASK_W * BASE_ROWS)
 			buffer.fill(withFlat, MASK_W * BASE_ROWS, math.floor(FLAT_VALUE * 255 + 0.5), MASK_W)
@@ -2580,9 +2354,6 @@ local Renderer = (function()
 		return shared
 	end
 
-	----------------------------------------------------------------------------------------------------
-	-- Settings from model attributes
-	----------------------------------------------------------------------------------------------------
 	local function numberAttr(model: Model, name: string, default: number, lo: number, hi: number): number
 		local v = model:GetAttribute(name)
 		if type(v) ~= "number" or v ~= v then
@@ -2615,9 +2386,6 @@ local Renderer = (function()
 		}
 	end
 
-	----------------------------------------------------------------------------------------------------
-	-- Construction
-	----------------------------------------------------------------------------------------------------
 	local function setPartDefaults(part: BasePart)
 		part.Anchored = true
 		part.CanCollide = false
@@ -2629,9 +2397,6 @@ local Renderer = (function()
 		part.Locked = true
 	end
 
-	-- Sheet mesh: grid vertices (positions filled on commit), two tiny anchor triangles that fix the
-	-- bounding box to [-1, 1] x [-1, 1] x [-0.02, 0.02] and sample a fully transparent texel, one UV per
-	-- vertex and a single shared normal (updated per frame for lighting).
 	local function buildSheetMesh(disk: DiskModelState, s: number, half: number): SheetLayer
 		local mesh = AssetService:CreateEditableMesh()
 		if mesh == nil then
@@ -2659,7 +2424,7 @@ local Renderer = (function()
 		for i = 1, nv do
 			uvs[i] = Vector2.new(us[i], vs[i])
 		end
-		uvs[nv + 1] = Vector2.new(0.5, DiskModel.vOfW(disk, 1, 1, half)) -- outer edge: opacity 0
+		uvs[nv + 1] = Vector2.new(0.5, DiskModel.vOfW(disk, 1, 1, half))
 		local uvIds = mesh:BatchAdd(Enum.MeshAttribute.UV, uvs)
 		local faceUVs = table.create(nt + 2)
 		for t = 0, nt - 1 do
@@ -2690,7 +2455,6 @@ local Renderer = (function()
 		}
 	end
 
-	-- Shadow: a unit disc (triangle fan), plus two tiny triangles at z = +-0.02 for a non-flat bound.
 	local function buildShadowMesh(): EditableMesh
 		local mesh = AssetService:CreateEditableMesh()
 		if mesh == nil then
@@ -2818,7 +2582,7 @@ local Renderer = (function()
 		}
 		setmetatable(self :: any, Renderer)
 		if guide then
-			guide.LocalTransparencyModifier = 1 -- the guide disc is an edit-time helper only
+			guide.LocalTransparencyModifier = 1
 		end
 		table.insert(self.connections, model.AttributeChanged:Connect(function()
 			self.settings = readSettings(model)
@@ -2830,9 +2594,8 @@ local Renderer = (function()
 		return self.state == "destroyed"
 	end
 
-	-- Creates the editable images, meshes, parts and surface appearances (yields). Run in its own thread.
 	function Renderer.create(self: HoleRenderer)
-		local disk = DiskModel.new(26, true) -- texture layout and topology only
+		local disk = DiskModel.new(26, true)
 		local ok, err = pcall(function()
 			local atlasImage = AssetService:CreateEditableImage({ Size = Vector2.new(128, 256) })
 			if atlasImage == nil then
@@ -2844,7 +2607,6 @@ local Renderer = (function()
 				error("editable memory budget exhausted")
 			end
 			self.maskImage = maskImage
-			-- start fully transparent and dark
 			buffer.fill(self.atlasBuffer, 0, 0)
 			atlasImage:WritePixelsBuffer(Vector2.zero, Vector2.new(128, 256), self.atlasBuffer)
 			for s = 1, 3 do
@@ -2932,11 +2694,6 @@ local Renderer = (function()
 		self.created = true
 	end
 
-	----------------------------------------------------------------------------------------------------
-	-- Background jobs (run inside coroutines; `check` yields when the frame budget is used up)
-	----------------------------------------------------------------------------------------------------
-	-- UVs of sheet s (vertex order of DiskModel.topology) for a half and the column azimuths.
-	-- Writes the texture coordinates of one sheet layer into `out` (K x cols entries).
 	local function fillSheetUVs(disk: DiskModelState, s: number, half: number, colPhi: { number }, out: { Vector2 }, check: () -> ())
 		local K = disk.sheetRows[s]
 		local cols = disk.nPhi + 1
@@ -2964,14 +2721,10 @@ local Renderer = (function()
 
 	local HALF_PI = math.pi / 2
 
-	-- True when two inclinations view the disk from the same side (the sheets flip at edge-on).
 	local function sameSide(i1: number, i2: number): boolean
 		return (i1 - HALF_PI) * (i2 - HALF_PI) > 0
 	end
 
-	-- Plain foreshortening for the direct image (a disk point appears at (r sin phi, -r cos phi cos i)),
-	-- used until two solves are available. Near edge-on the lensed far side dominates and does not
-	-- foreshorten, so no bridge is better there.
 	local function defaultBridge(s: number, inc: number): SheetBridge
 		local a = 0
 		if s == 1 and abs(cos(inc)) > 0.34 then
@@ -2980,8 +2733,6 @@ local Renderer = (function()
 		return { a = a, b = 0, c = 0, inc = inc }
 	end
 
-	-- Least-squares bridge of one sheet from the committed solve to a new one, weighted by the
-	-- emitted brightness of each radius times its area (about r^-1.5). Nil when the fit is implausible.
 	local function fitSheet(
 		disk: DiskModelState,
 		s: number,
@@ -3028,9 +2779,6 @@ local Renderer = (function()
 		return { a = a, b = b, c = c, inc = inc }
 	end
 
-	-- Bridges for a new solve: fitted against the committed solve when both share the disk, the column
-	-- layout and the distance, else carried over from the screen (the derivative of the image with
-	-- respect to inclination changes slowly), else the default.
 	local function solveBridges(
 		self: HoleRenderer,
 		disk: DiskModelState,
@@ -3068,7 +2816,6 @@ local Renderer = (function()
 		return out
 	end
 
-	-- The colour atlas (Doppler / temperature pattern) changes slowly with the view: small changes keep it.
 	local function atlasReusable(self: HoleRenderer, disk: DiskModelState, inc: number, D: number, key: string): boolean
 		return self.atlas ~= nil
 			and disk == self.disk
@@ -3077,8 +2824,6 @@ local Renderer = (function()
 			and abs(D / self.atlasD - 1) < ATLAS_REUSE_DIST
 	end
 
-	-- Column layouts are chosen per band of |cos i| (half-octave steps below 0.5) and designed for the
-	-- band's most edge-on end, so a moving camera rarely changes them (a change re-uploads every UV).
 	local function columnBand(cosInc: number): number
 		local A = abs(cosInc)
 		if A >= 0.5 then
@@ -3099,7 +2844,6 @@ local Renderer = (function()
 		local band = columnBand(A)
 		local current = self.columnBand
 		if current >= 0 and band ~= current then
-			-- hysteresis: keep the current band a little beyond its edges
 			local lo, hi = bandRange(current)
 			if A > lo / 1.04 and A < hi * 1.04 then
 				band = current
@@ -3114,9 +2858,6 @@ local Renderer = (function()
 		return layout :: ColumnLayout, band
 	end
 
-	-- Reusable arrays of a solve: raw positions alternate between two slots (the committed solve's
-	-- stay valid for the bridge fit and the photon ring); positions and UVs are uploaded at commit,
-	-- before the next solve starts, so one set suffices.
 	local function solveArrays(self: HoleRenderer, disk: DiskModelState): { x: { { number } }, y: { { number } } }
 		local cols = disk.nPhi + 1
 		if #self.rawPool == 0 then
@@ -3203,8 +2944,6 @@ local Renderer = (function()
 		end)
 	end
 
-	-- Advances this hole's background work until the scheduler's deadline (via `check`).
-	-- `resume` runs a job coroutine and returns true when it finished.
 	function Renderer.jobStep(self: HoleRenderer, resume: (thread) -> boolean, check: () -> ())
 		if self.state == "destroyed" or self.state == "failed" or not self.viewKnown then
 			return
@@ -3222,7 +2961,6 @@ local Renderer = (function()
 			end
 			return
 		end
-		-- start a rebuild when the disk size (in units of M) changed noticeably
 		local wantROut = self.diskRadiusStuds / self.massStuds
 		wantROut = clamp(wantROut, 9, 40)
 		if self.buildingDisk == nil then
@@ -3240,7 +2978,6 @@ local Renderer = (function()
 		if disk == nil or not disk.tables:isBuilt() or self.viewResult ~= nil then
 			return
 		end
-		-- re-solve when the view or the colour settings drifted
 		local D = max(self.distance / self.massStuds, disk.rOut * 1.15)
 		local inc = self.inclination
 		local key = self.settingsKey
@@ -3249,8 +2986,6 @@ local Renderer = (function()
 			or abs(D / self.solvedD - 1) > VIEW_DIST_EPS
 			or key ~= self.solvedKey
 		then
-			-- solve for where the view will be when the result reaches the screen (a solve that keeps
-			-- the colour atlas is faster than one that recomputes it), without crossing edge-on
 			local function predict(latency: number): number
 				local target = clamp(inc + clamp(self.inclinationRate * latency, -MAX_LEAD, MAX_LEAD), 0, math.pi)
 				if not sameSide(inc, target) then
@@ -3271,7 +3006,6 @@ local Renderer = (function()
 		end
 	end
 
-	-- True while the view of the disk is changing quickly (worth a larger solve budget).
 	function Renderer.isTurning(self: HoleRenderer): boolean
 		return self.state == "ready" and abs(self.inclinationRate) > math.rad(1.5)
 	end
@@ -3280,16 +3014,12 @@ local Renderer = (function()
 		return self.state == "creating" and (self.buildJob ~= nil or self.viewJob ~= nil or not self.committed)
 	end
 
-	----------------------------------------------------------------------------------------------------
-	-- Per-frame update
-	----------------------------------------------------------------------------------------------------
 	local function smoothstep(x: number): number
 		if x <= 0 then return 0 end
 		if x >= 1 then return 1 end
 		return x * x * (3 - 2 * x)
 	end
 
-	-- Uploads the photon ring sheet (order 2) with its radial width widened to at least S2_MIN_PX on screen.
 	local function uploadPhotonRing(self: HoleRenderer, expand: number)
 		local disk = self.disk
 		if disk == nil then
@@ -3348,7 +3078,6 @@ local Renderer = (function()
 		self.extent[s] = result.extent[s]
 	end
 
-	-- Second half of a two-frame commit (the direct image was uploaded the frame before).
 	local function commit(self: HoleRenderer, result: ViewResult)
 		local newDisk = result.disk ~= self.disk
 		self.disk = result.disk
@@ -3357,7 +3086,6 @@ local Renderer = (function()
 		end
 		uploadSheet(self, result, 2)
 		self.s2x, self.s2y = result.s2x, result.s2y
-		-- natural radial width of the photon ring, per column
 		local disk = result.disk
 		local K, cols = disk.sheetRows[3], disk.nPhi + 1
 		local widths = table.create(cols, 0)
@@ -3403,13 +3131,10 @@ local Renderer = (function()
 		self.committed = true
 	end
 
-	-- Layer weights and pattern restart times, from the elapsed inner-edge orbits. Layer B restarts
-	-- while its weight is exactly 0. Layer A restarts while B covers it; since B can only reach part
-	-- opacity 0.98, A is also faded out briefly around its restart (dipA) so the restart is invisible.
 	local function layerTiming(tau: number): (number, number, number, number)
 		local x = tau / CROSSFADE
 		local p = x % 2
-		local tri = 1 - abs(p - 1) -- 0 at even multiples (B restarts), 1 at odd (A restarts)
+		local tri = 1 - abs(p - 1)
 		local wB = smoothstep(tri)
 		local tB = 2 * CROSSFADE * floor(tau / (2 * CROSSFADE))
 		local tA = 2 * CROSSFADE * floor((tau + CROSSFADE) / (2 * CROSSFADE)) - CROSSFADE
@@ -3455,7 +3180,6 @@ local Renderer = (function()
 		if self.state == "failed" then
 			return
 		end
-		-- commit a finished solve once the Roblox objects exist, spread over two frames
 		local result = self.viewResult
 		if result and self.created then
 			if self.commitStage == 0 then
@@ -3477,14 +3201,13 @@ local Renderer = (function()
 			if self.shadowPart then
 				self.shadowPart.Transparency = 0
 			end
-			-- the rendered shadow has the size of the Core ball, so the swap is seamless
 			self.core.LocalTransparencyModifier = 1
 		end
 		if d < 1e-3 then
 			return
 		end
 		local disk = self.disk :: DiskModelState
-		local O = rel / d -- towards the camera
+		local O = rel / d
 		local cosI = clamp(O:Dot(n), -1, 1)
 		local sinI = sqrt(max(0, 1 - cosI * cosI))
 		local e1 = O - n * cosI
@@ -3495,11 +3218,10 @@ local Renderer = (function()
 			e1 = e1 / e1m
 		end
 		local phiObs = atan2(e1:Dot(bx), e1:Dot(ax))
-		local xh = n:Cross(e1) -- receding side of the disk
+		local xh = n:Cross(e1)
 		local yh = n * sinI - e1 * cosI
 		local DM = d / M
 
-		-- visibility and fades
 		local look = camCF.LookVector
 		local toHole = -O
 		local angular = math.asin(min(1, self.diskRadiusStuds * 1.6 / d))
@@ -3508,13 +3230,10 @@ local Renderer = (function()
 		local near = smoothstep((DM / disk.rOut - 1.15) / 0.2)
 		local F = smoothstep(self.fadeIn) * near
 
-		-- rotation and layer crossfade
 		self.tau += input.dt / s.rotationPeriod
 		local wB, tA, tB, dipA = layerTiming(self.tau)
 		self.wB = min(wB, LAYER_A_OPACITY)
 
-		-- Between solves each sheet follows the inclination with its fitted bridge (never across edge-on,
-		-- where the sheets flip); the next solve then only corrects the residual.
 		local incNow = acos(cosI)
 		local bsx, bsy, bty = self.bridgeSX, self.bridgeSY, self.bridgeTY
 		local extMax = 0
@@ -3532,11 +3251,9 @@ local Renderer = (function()
 			extMax = max(extMax, self.extent[sheet] * max(sx, sy) + abs(ty))
 		end
 
-		-- plane offsets (draw order: shadow, ring, secondary, direct; layer B over A), size limit
 		local lambda = min(1, SIZE_LIMIT / (2 * extMax * M))
 		local eBase = d * (1 - lambda)
 		local delta = max(0.05, d * 2e-4)
-		-- sx, sy scale the sheet's image and ty shifts it vertically (units of M)
 		local function place(part: BasePart?, order: number, halfExtent: number, zScale: number, sx: number, sy: number, ty: number)
 			if part == nil then
 				return
@@ -3546,18 +3263,15 @@ local Renderer = (function()
 			part.CFrame = CFrame.fromMatrix(corePos + O * e + yh * (ty * sc), xh, yh)
 			local w = 2 * halfExtent * sc
 			local width, height = w * sx, w * sy
-			-- resizing a part is costlier than moving it: skip changes far below a pixel
 			local old = part.Size
 			if abs(width - old.X) > old.X * 1e-5 or abs(height - old.Y) > old.Y * 1e-5 then
 				part.Size = Vector3.new(width, height, w * zScale)
 			end
 		end
-		-- shadow edge as seen from this distance
 		local Ds = max(DM, 3.2)
 		local sinC = BC * sqrt(1 - 2 / Ds) / Ds
 		local rhoC = Ds * sinC / sqrt(max(1 - sinC * sinC, 1e-6))
 		place(self.shadowPart, 0, rhoC, 0.02, 1, 1, 0)
-		-- photon ring minimum width
 		local pxPerM = input.pixelsPerRadianY * M / d
 		local wantExpand = clamp(S2_MIN_PX / max(self.s2Width * pxPerM, 1e-6), 1, S2_MAX_EXPAND)
 		if abs(wantExpand / self.s2Expand - 1) > 0.15 then
@@ -3596,8 +3310,6 @@ local Renderer = (function()
 			end
 		end
 
-		-- lighting: a normal perpendicular to the main light (no direct diffuse or specular), as close to
-		-- the view direction as possible, so the disk looks self-luminous under any time of day
 		local L = input.lightDir
 		local N = O - L * O:Dot(L)
 		if N.Magnitude < 1e-3 then
@@ -3615,8 +3327,6 @@ local Renderer = (function()
 			end
 		end
 
-		-- mask row shifts (texels): material at disk azimuth phi_d appears at observer azimuth
-		-- phi = phi_d - phiObs; each radius advances at its own Keplerian rate
 		local spdRef = (Physics.R_ISCO / R_REF) ^ 1.5
 		local W = MASK_W
 		local toTex = W / TAU
@@ -3631,8 +3341,6 @@ local Renderer = (function()
 		self.framesSinceMask += 1
 	end
 
-	-- Scheduler: only one EditableImage reaches the screen per frame, so the main loop asks every
-	-- hole how urgently it needs an image update and grants one.
 	function Renderer.imagePriority(self: HoleRenderer): number
 		if self.state ~= "ready" then
 			return 0
@@ -3673,9 +3381,6 @@ local Renderer = (function()
 		self.framesSinceMask = 0
 	end
 
-	----------------------------------------------------------------------------------------------------
-	-- Teardown
-	----------------------------------------------------------------------------------------------------
 	function Renderer.releaseObjects(self: HoleRenderer)
 		for _, pair in self.layers do
 			for _, layer in pair do
@@ -3729,7 +3434,6 @@ local Renderer = (function()
 		self.commitStage = 0
 		Renderer.releaseObjects(self)
 		self.folder:Destroy()
-		-- restore the edit-time proxies
 		if self.core.Parent then
 			self.core.LocalTransparencyModifier = self.coreLTM
 		end
@@ -3764,9 +3468,6 @@ local function warnOnce(message: string)
 	end
 end
 
-----------------------------------------------------------------------------------------------------
--- Cooperative jobs: long computations run inside coroutines and yield when the budget is spent
-----------------------------------------------------------------------------------------------------
 local deadline = 0
 local function check()
 	if os.clock() > deadline then
@@ -3783,9 +3484,6 @@ local function resume(job: thread): boolean
 	return coroutine.status(job) == "dead"
 end
 
-----------------------------------------------------------------------------------------------------
--- State
-----------------------------------------------------------------------------------------------------
 type LensPending = {
 	owner: HoleRenderer,
 	job: thread,
@@ -3847,7 +3545,6 @@ local function addModel(state: ActiveState, inst: Instance)
 	end
 	state.pending[model] = true
 	task.spawn(function()
-		-- with streaming the parts may arrive after the tag
 		model:WaitForChild("Core", 10)
 		if active ~= state or not state.pending[model] or model.Parent == nil then
 			return
@@ -3863,9 +3560,6 @@ local function addModel(state: ActiveState, inst: Instance)
 	end)
 end
 
-----------------------------------------------------------------------------------------------------
--- Starfield lensing: follow the black hole with the largest Einstein angle
-----------------------------------------------------------------------------------------------------
 local function dominantHole(state: ActiveState): HoleRenderer?
 	local best: HoleRenderer? = nil
 	local bestScore = 0
@@ -3961,14 +3655,10 @@ local function updateSky(state: ActiveState, camera: Camera)
 			farDistance = owner.distance + 3 * owner.diskRadiusStuds,
 		})
 	else
-		-- wait for the first lens map instead of showing unlensed stars that would jump
 		Sky.hide(sky)
 	end
 end
 
-----------------------------------------------------------------------------------------------------
--- Frame loop
-----------------------------------------------------------------------------------------------------
 local function onRender(dt: number)
 	local state = active
 	local camera = Workspace.CurrentCamera
@@ -3993,7 +3683,6 @@ local function onRender(dt: number)
 	for _, r in state.order do
 		Renderer.renderStep(r, input)
 	end
-	-- one EditableImage update per frame reaches the screen: give it to the most urgent hole
 	local best: HoleRenderer? = nil
 	local bestPriority = 0
 	for _, r in state.order do
@@ -4049,9 +3738,6 @@ local function onHeartbeat()
 	end
 end
 
-----------------------------------------------------------------------------------------------------
--- Lifecycle
-----------------------------------------------------------------------------------------------------
 local function teardown()
 	local state = active
 	if state == nil then
@@ -4082,7 +3768,6 @@ local function setup()
 	if active then
 		return
 	end
-	-- re-run safe: remove leftovers of an earlier copy (their Destroying handlers clean up the rest)
 	local old = Workspace:FindFirstChild(FOLDER_NAME)
 	if old then
 		old:Destroy()
@@ -4119,7 +3804,6 @@ local function setup()
 		end
 	end))
 	table.insert(state.connections, RunService.Heartbeat:Connect(onHeartbeat))
-	-- script-end cleanup: removing the render folder stops everything
 	table.insert(state.connections, folder.Destroying:Connect(function()
 		if active == state then
 			teardown()
@@ -4139,7 +3823,6 @@ local function stopAll()
 	table.clear(persistent)
 end
 
--- re-run safe: stop a previous copy of this script first
 local previousStop = shared[REGISTRY_KEY]
 if type(previousStop) == "function" then
 	pcall(previousStop)
@@ -4150,7 +3833,7 @@ table.insert(persistent, UserInputService.InputBegan:Connect(function(input, pro
 	if processed then
 		return
 	end
-	if input.KeyCode == CONFIG.ToggleKey then -- Toggle: F7
+	if input.KeyCode == CONFIG.ToggleKey then
 		if active then
 			teardown()
 		else
@@ -4165,17 +3848,14 @@ end
 
 setup()
 
-----------------------------------------------------------------------------------------------------
--- BlackHoleKick integration: every "Hole" part under a "BlackHoleKick" object gets a black hole
-----------------------------------------------------------------------------------------------------
 do
 	local KICK = {
-		UseAssetModel = false, -- false: lensed black hole renderer, true: asset model below
+		UseAssetModel = false,
 		AssetId = "rbxassetid://96276622600760",
-		CoreScale = 1, -- Core ball diameter relative to the smallest axis of the Hole part
-		DiskScale = 5, -- disk radius relative to the shadow radius
-		ShrinkSpeed = 1, -- shrink per second after the Hole part is removed
-		Rotation = CFrame.Angles(math.rad(90), 0, 0),
+		CoreScale = 1,
+		DiskScale = 5,
+		ShrinkSpeed = 1,
+		Rotation = CFrame.Angles(math.rad(45), 0, 0),
 	}
 
 	local loadedModel = nil
@@ -4220,7 +3900,6 @@ do
 		end)
 	end
 
-	-- Lensed renderer mode: a hidden model with Core and DiskGuide, tagged for the renderer above
 	local function attachLensModel(child)
 		child:SetAttribute("HasCustomHole", true)
 
@@ -4300,7 +3979,6 @@ do
 		end)
 	end
 
-	-- Asset model mode: the original behaviour
 	local function attachAssetModel(child)
 		child:SetAttribute("HasCustomHole", true)
 
