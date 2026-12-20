@@ -35,14 +35,24 @@ local function decorateButton(button)
     local baseSize = button.Size
     local hoverSize = UDim2.new(baseSize.X.Scale, baseSize.X.Offset + 6, baseSize.Y.Scale, baseSize.Y.Offset + 2)
     local tweenInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local labelText = button.Text
 
     button.AutoButtonColor = false
-    button.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    button.Font = Enum.Font.GothamBold
-    button.TextSize = 14
-    button.TextColor3 = Color3.fromRGB(255, 255, 255)
-    button.TextStrokeColor3 = Color3.fromRGB(90, 10, 20)
-    button.TextStrokeTransparency = 0.55
+    button.BackgroundTransparency = 1
+    button.Text = ""
+
+    local body = Instance.new("Frame")
+    body.Name = "Body"
+    body.Active = false
+    body.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    body.BorderSizePixel = 0
+    body.Size = UDim2.new(1, 0, 1, 0)
+    body.ZIndex = 1
+    body.Parent = button
+
+    local bodyCorner = Instance.new("UICorner")
+    bodyCorner.CornerRadius = UDim.new(0, 8)
+    bodyCorner.Parent = body
 
     local bodyGradient = Instance.new("UIGradient")
     bodyGradient.Color = ColorSequence.new({
@@ -50,13 +60,13 @@ local function decorateButton(button)
         ColorSequenceKeypoint.new(1, Color3.fromRGB(115, 14, 28))
     })
     bodyGradient.Rotation = 90
-    bodyGradient.Parent = button
+    bodyGradient.Parent = body
 
     local stroke = Instance.new("UIStroke")
     stroke.Color = Color3.fromRGB(255, 255, 255)
     stroke.Thickness = 2
     stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Parent = button
+    stroke.Parent = body
 
     local strokeGradient = Instance.new("UIGradient")
     strokeGradient.Color = ColorSequence.new({
@@ -67,8 +77,23 @@ local function decorateButton(button)
     strokeGradient.Rotation = 45
     strokeGradient.Parent = stroke
 
+    local label = Instance.new("TextLabel")
+    label.Name = "Label"
+    label.Active = false
+    label.BackgroundTransparency = 1
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.Font = Enum.Font.GothamBold
+    label.Text = labelText
+    label.TextSize = 14
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextStrokeColor3 = Color3.fromRGB(60, 5, 12)
+    label.TextStrokeTransparency = 0.3
+    label.ZIndex = 3
+    label.Parent = button
+
     local leftFlake = Instance.new("TextLabel")
     leftFlake.Name = "FlakeLeft"
+    leftFlake.Active = false
     leftFlake.BackgroundTransparency = 1
     leftFlake.AnchorPoint = Vector2.new(0, 0.5)
     leftFlake.Position = UDim2.new(0, 8, 0.5, 0)
@@ -77,6 +102,7 @@ local function decorateButton(button)
     leftFlake.Text = "❄"
     leftFlake.TextSize = 16
     leftFlake.TextColor3 = Color3.fromRGB(255, 240, 200)
+    leftFlake.ZIndex = 3
     leftFlake.Parent = button
 
     local rightFlake = leftFlake:Clone()
