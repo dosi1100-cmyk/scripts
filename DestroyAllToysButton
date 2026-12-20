@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local LocalPlayer = Players.LocalPlayer
 
 function getNil(name, class)
@@ -30,6 +31,71 @@ if targetParent:FindFirstChild("DestroyAllButtonRight") then
     targetParent.DestroyAllButtonRight:Destroy()
 end
 
+local function decorateButton(button)
+    local baseSize = button.Size
+    local hoverSize = UDim2.new(baseSize.X.Scale, baseSize.X.Offset + 6, baseSize.Y.Scale, baseSize.Y.Offset + 2)
+    local tweenInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+    button.AutoButtonColor = false
+    button.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 14
+    button.TextColor3 = Color3.fromRGB(255, 255, 255)
+    button.TextStrokeColor3 = Color3.fromRGB(90, 10, 20)
+    button.TextStrokeTransparency = 0.55
+
+    local bodyGradient = Instance.new("UIGradient")
+    bodyGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(205, 40, 50)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(115, 14, 28))
+    })
+    bodyGradient.Rotation = 90
+    bodyGradient.Parent = button
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Thickness = 2
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = button
+
+    local strokeGradient = Instance.new("UIGradient")
+    strokeGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 215, 120)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(70, 175, 100)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 215, 120))
+    })
+    strokeGradient.Rotation = 45
+    strokeGradient.Parent = stroke
+
+    local leftFlake = Instance.new("TextLabel")
+    leftFlake.Name = "FlakeLeft"
+    leftFlake.BackgroundTransparency = 1
+    leftFlake.AnchorPoint = Vector2.new(0, 0.5)
+    leftFlake.Position = UDim2.new(0, 8, 0.5, 0)
+    leftFlake.Size = UDim2.new(0, 20, 0, 20)
+    leftFlake.Font = Enum.Font.GothamBold
+    leftFlake.Text = "❄"
+    leftFlake.TextSize = 16
+    leftFlake.TextColor3 = Color3.fromRGB(255, 240, 200)
+    leftFlake.Parent = button
+
+    local rightFlake = leftFlake:Clone()
+    rightFlake.Name = "FlakeRight"
+    rightFlake.AnchorPoint = Vector2.new(1, 0.5)
+    rightFlake.Position = UDim2.new(1, -8, 0.5, 0)
+    rightFlake.Parent = button
+
+    button.MouseEnter:Connect(function()
+        TweenService:Create(button, tweenInfo, {Size = hoverSize}):Play()
+        TweenService:Create(stroke, tweenInfo, {Thickness = 3}):Play()
+    end)
+
+    button.MouseLeave:Connect(function()
+        TweenService:Create(button, tweenInfo, {Size = baseSize}):Play()
+        TweenService:Create(stroke, tweenInfo, {Thickness = 2}):Play()
+    end)
+end
+
 local DestroyAllButton = Instance.new("TextButton")
 DestroyAllButton.Name = "DestroyAllButton"
 DestroyAllButton.Size = UDim2.new(0, 150, 0, 35)
@@ -45,6 +111,8 @@ DestroyAllButton.Parent = targetParent
 local UICorner = Instance.new("UICorner")
 UICorner.CornerRadius = UDim.new(0, 8)
 UICorner.Parent = DestroyAllButton
+
+decorateButton(DestroyAllButton)
 
 DestroyAllButton.MouseButton1Click:Connect(function()
     local folderName = LocalPlayer.Name .. "SpawnedInToys"
@@ -79,6 +147,8 @@ DestroyAllButtonBottom.Parent = targetParent
 local UICornerBottom = Instance.new("UICorner")
 UICornerBottom.CornerRadius = UDim.new(0, 8)
 UICornerBottom.Parent = DestroyAllButtonBottom
+
+decorateButton(DestroyAllButtonBottom)
 
 DestroyAllButtonBottom.MouseButton1Click:Connect(function()
     local folderName = LocalPlayer.Name .. "SpawnedInToys"
@@ -115,6 +185,8 @@ local UICornerLeft = Instance.new("UICorner")
 UICornerLeft.CornerRadius = UDim.new(0, 8)
 UICornerLeft.Parent = DestroyAllButtonLeft
 
+decorateButton(DestroyAllButtonLeft)
+
 DestroyAllButtonLeft.MouseButton1Click:Connect(function()
     local folderName = LocalPlayer.Name .. "SpawnedInToys"
     local toyFolder = workspace:FindFirstChild(folderName)
@@ -149,6 +221,8 @@ DestroyAllButtonRight.Parent = targetParent
 local UICornerRight = Instance.new("UICorner")
 UICornerRight.CornerRadius = UDim.new(0, 8)
 UICornerRight.Parent = DestroyAllButtonRight
+
+decorateButton(DestroyAllButtonRight)
 
 DestroyAllButtonRight.MouseButton1Click:Connect(function()
     local folderName = LocalPlayer.Name .. "SpawnedInToys"
