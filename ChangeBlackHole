@@ -1,14 +1,14 @@
 local CONFIG = {
 	Tag = "BlackHole",
 	Starfield = true,
-	StarCount = 20000,
+	StarCount = 10000,
 	StarBrightness = 2.5,
-	MaxStars = 3000,
+	MaxStars = 1500,
 	StarfieldDistance = 15000,
 	ReplaceSkyStars = true,
-	JobBudgetMs = 2,
-	BusyBudgetMs = 4,
-	LoadingBudgetMs = 5,
+	JobBudgetMs = 1,
+	BusyBudgetMs = 2,
+	LoadingBudgetMs = 4,
 
 	SpaceSky = true,
 
@@ -1104,7 +1104,7 @@ local DiskModel = (function()
 		local self = {
 			rIn = Physics.R_ISCO,
 			rOut = rOut,
-			nPhi = 256,
+			nPhi = 192,
 			sheetRows = { 40, 32, 6 },
 			texRows = TEX_ROWS,
 			texOffset = TEX_OFFSET,
@@ -2418,7 +2418,7 @@ local Renderer = (function()
 	local sqrt, sin, cos, acos, atan2, max, min, abs, floor, clamp =
 		math.sqrt, math.sin, math.cos, math.acos, math.atan2, math.max, math.min, math.abs, math.floor, math.clamp
 
-	local MASK_W = 1024
+	local MASK_W = 512
 	local BASE_ROWS = 84
 	local FLAT_ROW = BASE_ROWS
 	local FLAT_VALUE = 0.82
@@ -2429,10 +2429,10 @@ local Renderer = (function()
 	local RESET_DIP = 0.03
 	local R_REF = 10
 
-	local VIEW_INC_EPS = math.rad(0.12)
-	local VIEW_INC_EPS_MAX = math.rad(1.5)
-	local VIEW_DIST_EPS = 0.003
-	local VIEW_DIST_EPS_MAX = 0.02
+	local VIEW_INC_EPS = math.rad(0.25)
+	local VIEW_INC_EPS_MAX = math.rad(2.5)
+	local VIEW_DIST_EPS = 0.006
+	local VIEW_DIST_EPS_MAX = 0.03
 	local ATLAS_REUSE_INC = math.rad(0.6)
 	local ATLAS_REUSE_INC_MAX = math.rad(3)
 	local ATLAS_REUSE_DIST = 0.015
@@ -3859,7 +3859,7 @@ local Renderer = (function()
 		N = N.Unit
 		local nLocal = Vector3.new(N:Dot(xh), N:Dot(yh), N:Dot(O))
 
-		if nLocal:Dot(self.normalLocal) < (if self.diskPx > 120 then 0.9999 else 0.999) then
+		if nLocal:Dot(self.normalLocal) < (if self.diskPx > 120 then 0.999 else 0.995) then
 			self.normalLocal = nLocal
 			for sheet = 1, 3 do
 				for half = 1, 2 do
@@ -3883,7 +3883,7 @@ local Renderer = (function()
 	end
 
 	local ALPHA_TOLERANCE = 0.03
-	local MIN_MOTION = 0.1
+	local MIN_MOTION = 0.3
 	local MASK_STALE = 1e4
 
 	local function alphaTolerance(self: HoleRenderer): number
@@ -4205,7 +4205,7 @@ local function updateLensJob(state: ActiveState)
 	end
 	local grid = state.lensGrid
 	local D = lensDistance(owner)
-	if state.lensOwner ~= owner or grid == nil or math.abs(D / grid.D - 1) > 0.005 then
+	if state.lensOwner ~= owner or grid == nil or math.abs(D / grid.D - 1) > 0.015 then
 		local tables = (owner.disk :: DiskModelState).tables
 		local result: { grid: LensGrid? } = { grid = nil }
 		local job = coroutine.create(function()
